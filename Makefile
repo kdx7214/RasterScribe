@@ -19,6 +19,9 @@ rstorch_test: rstorch_test.cpp
 rsglyph_test: rsglyph_test.cpp rsglyph.h
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
 
+rstrain_smoke: rstrain_smoke.cpp rsglyph.h
+	$(CXX) $(CPPFLAGS) $(TORCH_CFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(TORCH_LIBS) $(LDLIBS)
+
 .PHONY: clean
 clean:
-	$(RM) rsdecode rsgen rstorch_test rsglyph_test
+	$(RM) rsdecode rsgen rstorch_test rsglyph_test rstrain_smoke
