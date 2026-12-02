@@ -42,7 +42,7 @@ Keep synthetic training, verified real training and held-out real validation sep
 0. Documentation and local environment.
 1. Decode real VobSub and PGS images and inspect rasterization. **Initial milestone complete (2026-12-02).**
 2. Generate minimal synthetic labeled examples. **Initial milestone complete (2026-12-02).**
-3. Train a minimal model.
+3. Train a minimal model. **Synthetic learning and mid-epoch continuation demonstrated (2026-12-02); remaining recovery tests pending.**
 4. Convert a real track to valid SRT, including mixed italics.
 5. Import human corrections.
 6. Retrain and demonstrate improvement on unseen real subtitles.
@@ -53,7 +53,7 @@ Functional success is a complete track conversion; learning success is measurabl
 
 ## Open implementation decisions
 
-FFmpeg libraries are adopted for decoding. FreeType and Fontconfig are adopted for synthetic generation. HarfBuzz and LibTorch remain candidates. Choose dependencies after checking suitability, licensing and Make-based builds. Model architecture, inference runtime/export without Python, Windows toolchain, exact alphabet and correction interchange remain open. Subtitle Edit integration beyond manual review is deferred. Maintain DEPENDENCIES.md as dependencies are adopted.
+FFmpeg libraries are adopted for decoding. FreeType and Fontconfig are adopted for synthetic generation. LibTorch is adopted for CPU training; HarfBuzz remains a candidate. Choose dependencies after checking suitability, licensing and Make-based builds. Model architecture, inference runtime/export without Python, Windows toolchain, exact alphabet and correction interchange remain open. Subtitle Edit integration beyond manual review is deferred. Maintain DEPENDENCIES.md as dependencies are adopted.
 
 ## Decoder implementation
 
@@ -71,7 +71,7 @@ Generate seeded UTF-32 text and UTF-8 labels, with random ASCII, multilingual ch
 
 Profiles: SD VobSub 18–32 px, outline 1–2 px, 720x480 limit; HD VobSub and PGS 36–72 px, outline 2–5 px, 1920x1080 limit. VobSub uses at most four RGBA colors; PGS uses quantized grayscale/alpha (at most 256 combinations). Native cropped PAM output, no rescaling. Initial profile selection is uniform; music selection 10%; remaining text categories equally selected when available. Rejections affect realized proportions. Line-count targets 40/45/15 before splitting constraints. These are experimental settings, not measured optimal distributions.
 
-Local generation and visual spot checks succeeded through synthetic_06. Exhaustive label verification, PAL/UHD profiles, more realistic corpus balance, advanced shaping, bitmap fonts and Windows font discovery remain deferred. Improve generator based on observed recognition failures. Public corpora are optional local inputs; official training must consider rights. Next milestone: minimal neural recognizer, architecture and C++ training/inference dependency selection.
+Local generation and visual spot checks succeeded through synthetic_06. Exhaustive label verification, PAL/UHD profiles, more realistic corpus balance, advanced shaping, bitmap fonts and Windows font discovery remain deferred. Improve generator based on observed recognition failures. Public corpora are optional local inputs; official training must consider rights. Initial neural training is described below.
 
 ## Interruptible and resumable training (required)
 
@@ -88,3 +88,17 @@ Maintain a human-readable training.state text file in each training run director
 Expose independent configurable dataset/subset size, minibatch size, epoch count and random seed. Support deterministic subset selection and small smoke tests without requiring a full dataset run. Initial illustrative glyph counts: 100, 1000, 10000, 100000+; these are not fixed requirements or validated optimal sizes. Keep validation independent of training subset selection; record exact sample membership and dataset provenance for fair comparisons. Report sample counts and coverage; small subsets may omit classes and are not evidence of general recognition accuracy.
 
 Distinguish resume (same interrupted run, restore optimizer and exact progress) from deliberate retraining (new run initialized from a retained model/checkpoint, possibly changed dataset and optimizer settings). Successful completion removes training.state but retains final training checkpoint, inference model, configuration, dataset manifest/provenance, evaluation results and available failure reports. Preserve prior model versions for comparison and rollback. Error-directed iterative improvement (RSI) should mix targeted examples with representative earlier examples and evaluate on independent held-out data to detect regressions and catastrophic forgetting. Do not automatically promote a newer model merely because it is newer. The first trainer must preserve the information required for this workflow; automatic failure-directed generation and model promotion are later milestones.
+
+## Initial CNN and trainer implementation (2026-12-02)
+
+Milestone 3 has demonstrated synthetic glyph learning and mid-epoch continuation. Recovery and reproducibility tests remain pending. No real-track OCR or segmentation yet.
+
+rsgen now exports glyphs.tsv: image, text_index, codepoint, italic, line, x, y, w, h. Bounds are pre-outline glyph bitmap bounds in the final image; spaces/newlines have no glyph rows. rsglyph.h reads RGBA PAM and labels, crops with margin, preserves aspect ratio and normalizes to 48x48. Binary foreground requires nonzero alpha and luminance >=64; opacity alone merged dark outlines with glyphs. Original RGBA remains available. Dark/inverted palettes and neighboring glyph fragments remain limitations.
+
+rstrain_smoke is a preliminary learning test without checkpoints. rstrain uses the same CNN: three 3x3 convolution layers (16/32/64 channels), ReLU and 2x2 pooling, 128 shared features, separate character and italic heads, summed cross entropy, Adam 0.001. CPU LibTorch 2.7.1, four threads, seed 42. Vocabulary derived from dataset; split by image (80/20), not held-out font. Optional training glyph cap leaves validation unchanged. All normalized glyphs currently loaded into memory.
+
+Usage: ./rstrain dataset run_directory [epochs [batch_size [max_training_glyphs]]]. Defaults 10, 32, all. Repeat dataset and run directory to resume; saved settings take precedence. Alternating checkpoint_a.pt and checkpoint_b.pt retain model, optimizer, epoch, next glyph and accumulated loss. Deterministic per-epoch shuffling reconstructs order; no stochastic network layers. State file records dataset path, checkpoint names and settings, but not yet human-readable progress. Config records fingerprint of normalized inputs/labels and class mapping; split.tsv records row membership. Five-minute autosave currently fixed; also save at epoch boundaries and interruption. Retain model_N.pt, epoch_N.txt, failures_N.tsv and final.pt. Successful completion removes training.state. Completed runs currently produce generic directory-used error.
+
+Verified locally: synthetic_07 (100 images, 1886 glyphs, 121 classes; 1582 training, 304 validation). Smoke test 10 epochs: character 66.12%, peak italic 91.12%. Trainer run_02 completed 50 epochs, final model and both checkpoints retained, state removed. run_03 (500 configured epochs) interrupted with timeout --signal=INT 5s after epoch 24, resumed at epoch 25 next glyph 160, interrupted again after epoch 50. Peak observed character 70.07%, italic 93.75%; epoch 50 loss 0.000215591. Synthetic validation plateau indicates likely overfitting, not real OCR performance.
+
+Next: test damaged-current-checkpoint fallback, numerical equivalence of resumed/uninterrupted training, periodic autosave; improve state progress and completed-run error; expose seed and autosave interval; then generate 1000 images and compare. Explicit initialization from retained models, independent font holdout, real segmentation and full SRT conversion remain pending. No GPU changes needed now.
