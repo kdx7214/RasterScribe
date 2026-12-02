@@ -18,7 +18,7 @@
 #include <locale>
 
 struct Font { std::string file; int index; std::string family; int weight, width, slant; };
-struct Glyph { int x, y, w, h; std::vector<unsigned char> pixels; };
+struct Glyph { int x, y, w, h; std::vector<unsigned char> pixels; size_t text_index; };
 
 int main(int argc, char **argv) {
     if (argc != 4 && argc != 5) {
@@ -126,7 +126,8 @@ int main(int argc, char **argv) {
         std::cerr<<"Output directory must be new\n"; FT_Done_FreeType(ft); return 1;
     }
     std::string dir=argv[1];
-    std::ofstream labels(dir+"/labels.tsv"), inventory(dir+"/fonts.tsv");
+    std::ofstream labels(dir+"/labels.tsv"), inventory(dir+"/fonts.tsv"), glyph_labels(dir+"/glyphs.tsv");
+    glyph_labels<<"image\ttext_index\tcodepoint\titalic\tline\tx\ty\tw\th\n";
     labels<<"image\tfont_id\tpixel_size\ttext\titalic_mask\titalic_font_id\temboldened\ttext_source\tlines\talignment\tprofile\n";
     for (size_t i=0;i<usable.size();++i) inventory<<i<<'\t'<<usable[i].file<<'\t'<<usable[i].index<<'\n';
     for (size_t i=0;i<italics.size();++i) inventory<<usable.size()+i<<'\t'<<italics[i].file<<'\t'<<italics[i].index<<'\n';
@@ -251,7 +252,7 @@ int main(int argc, char **argv) {
             auto g=active->glyph;
             auto &b=g->bitmap;
             if (b.width && b.rows && b.pixel_mode!=FT_PIXEL_MODE_GRAY) {ok=false;break;}
-            Glyph v{pen+g->bitmap_left,-g->bitmap_top,int(b.width),int(b.rows),{}};
+            Glyph v{pen+g->bitmap_left,-g->bitmap_top,int(b.width),int(b.rows),{},i};
             for (int y=0;y<v.h;++y) {
                 const auto *row=b.buffer+(b.pitch>=0?y*b.pitch:(v.h-1-y)*(-b.pitch));
                 v.pixels.insert(v.pixels.end(),row,row+v.w);
@@ -324,10 +325,18 @@ int main(int argc, char **argv) {
             else encoded+=utf8.to_bytes(c);
         }
         labels<<name<<'\t'<<id<<'\t'<<size<<'\t'<<encoded<<'\t'<<mask<<'\t'<<(italic_id<0?-1:static_cast<int>(usable.size())+italic_id)<<'\t'<<heavy<<'\t'<<source<<'\t'<<lines.size()<<'\t'<<(align==0?"left":align==1?"center":"right")<<'\t'<<profile_name<<'\n';
+        for (size_t line_index=0;line_index<lines.size();++line_index) {
+            const auto &l=lines[line_index];
+            for(size_t j=l.first;j<l.last;++j) {
+                const auto &g=glyphs[j];
+                if(g.w<=0 || g.h<=0 || text[g.text_index]==U' ') continue;
+                glyph_labels<<name<<'\t'<<g.text_index<<'\t'<<uint32_t(text[g.text_index])<<'\t'<<mask[g.text_index]<<'\t'<<line_index<<'\t'<<g.x+pad<<'\t'<<g.y+pad<<'\t'<<g.w<<'\t'<<g.h<<'\n';
+            }
+        }
         ++made;
     }
-    labels.close();inventory.close();
+    labels.close();inventory.close();glyph_labels.close();
     FT_Done_FreeType(ft);
     std::cout<<"Usable fonts="<<usable.size()<<" samples="<<made<<" seed="<<seed<<'\n';
-    return made==count && labels && inventory?0:1;
+    return made==count && labels && inventory && glyph_labels?0:1;
 }
