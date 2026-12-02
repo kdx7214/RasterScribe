@@ -35,6 +35,15 @@ int main(int argc, char **argv) {
             !n || n > 1000000 || s > UINT32_MAX) return 1;
         count = unsigned(n); seed = unsigned(s);
     } catch (...) { return 1; }
+    unsigned sd_threshold=128;
+    if(const char* value=std::getenv("RS_SD_THRESHOLD")){
+        try {
+            size_t used=0;
+            auto n=std::stoul(value,&used);
+            if(value[0]=='-' || value[used] || n<32 || n>255)throw std::invalid_argument("threshold");
+            sd_threshold=unsigned(n);
+        } catch(...) {std::cerr<<"RS_SD_THRESHOLD must be 32..255\n";return 1;}
+    }
     const std::u32string alphabet=U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,?!'-:[]";
     const std::u32string extra=U"ÀÁÂÄÆÇÈÉÊËÌÍÎÏÑÒÓÔÖŒÙÚÛÜŸßàáâäæçèéêëìíîïñòóôöœùúûüÿ¿¡«»’“”–—…♪♫()\";/\\&%+=#@*$€£";
     std::wstring_convert<std::codecvt_utf8<char32_t>,char32_t> utf8;
@@ -127,6 +136,12 @@ int main(int argc, char **argv) {
         std::cerr<<"Output directory must be new\n"; FT_Done_FreeType(ft); return 1;
     }
     std::string dir=argv[1];
+    std::ofstream settings(dir+"/render_settings.txt");
+    settings<<"sd_threshold="<<sd_threshold<<'\n';
+    settings.close();
+    if(!settings)return 1;
+    std::ofstream attempts(dir+"/attempts.tsv");
+    attempts<<"image\tattempt\n";
     std::ofstream labels(dir+"/labels.tsv"), inventory(dir+"/fonts.tsv"), glyph_labels(dir+"/glyphs.tsv");
     glyph_labels<<"image\ttext_index\tcodepoint\titalic\tline\tx\ty\tw\th\n";
     labels<<"image\tfont_id\tpixel_size\ttext\titalic_mask\titalic_font_id\temboldened\ttext_source\tlines\talignment\tprofile\n";
@@ -301,6 +316,8 @@ int main(int argc, char **argv) {
             p=std::max(p,g.pixels[size_t(y)*g.w+x]);
         }
         bool aa=pick(2);
+        unsigned threshold=profile==0?sd_threshold:128;
+        unsigned aa_threshold=profile==0?std::max(1u,threshold/4):32;
         
         for(int y=0;y<h;++y) for(int x=0;x<w;++x) {
             auto p=coverage[size_t(y)*w+x];
@@ -316,12 +333,12 @@ int main(int argc, char **argv) {
                 unsigned a=(edge+8)/17*17;
                 unsigned gray=edge?((unsigned(p)*255/edge+8)/17)*17:0;
                 dst[0]=dst[1]=dst[2]=a?gray:0;dst[3]=a;
-            } else if(p>=128 || (aa && p>=32)) {
-                dst[0]=dst[1]=dst[2]=p>=128?235:145;dst[3]=255;
+            } else if(p>=threshold || (aa && p>=aa_threshold)) {
+                dst[0]=dst[1]=dst[2]=p>=threshold?235:145;dst[3]=255;
             } else {
                 for(int dy=-outline;dy<=outline;++dy) for(int dx=-outline;dx<=outline;++dx) {
                     int xx=x+dx,yy=y+dy;
-                    if(xx>=0 && xx<w && yy>=0 && yy<h && coverage[size_t(yy)*w+xx]>=128) dst[3]=255;
+                    if(xx>=0 && xx<w && yy>=0 && yy<h && coverage[size_t(yy)*w+xx]>=threshold) dst[3]=255;
                 }
             }
         }
@@ -367,10 +384,11 @@ int main(int argc, char **argv) {
                 glyph_labels<<name<<'\t'<<g.text_index<<'\t'<<uint32_t(text[g.text_index])<<'\t'<<mask[g.text_index]<<'\t'<<line_index<<'\t'<<g.x+pad<<'\t'<<g.y+pad<<'\t'<<g.w<<'\t'<<g.h<<'\n';
             }
         }
+        attempts<<name<<'\t'<<attempt<<'\n';
         ++made;
     }
-    labels.close();inventory.close();glyph_labels.close();
+    labels.close();inventory.close();glyph_labels.close();attempts.close();
     FT_Done_FreeType(ft);
     std::cout<<"Usable fonts="<<usable.size()<<" samples="<<made<<" seed="<<seed<<'\n';
-    return made==count && labels && inventory && glyph_labels?0:1;
+    return made==count && labels && inventory && glyph_labels && attempts?0:1;
 }
