@@ -68,6 +68,13 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "No subtitle tracks found.\n");
         goto cleanup;
     }
+    if (tracks.size() > 1) {
+        std::fprintf(stderr,
+            "Note: This file contains multiple subtitle tracks.\n"
+            "Other tracks may contain supplemental or forced subtitles,\n"
+            "even if they are not marked as forced.\n"
+            "Check whether additional tracks are needed.\n");
+    }
     if (!track && tracks.size() > 1) {
         std::printf("Multiple subtitle tracks found:\n");
         for (size_t i = 0; i < tracks.size(); ++i) {
