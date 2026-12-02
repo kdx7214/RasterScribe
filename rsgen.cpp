@@ -136,7 +136,7 @@ int main(int argc, char **argv) {
     unsigned made=0;
     for (unsigned attempt=0; made<count && attempt<count*100; ++attempt) {
         unsigned profile=pick(3);
-        unsigned id=pick(usable.size()), size=profile==0?18+pick(15):36+pick(37);
+        unsigned id=pick(usable.size()), size=profile==0?14+pick(27):24+pick(77);
         const char *profile_name=profile==0?"sd_vobsub":profile==1?"hd_vobsub":"pgs";
         FT_Face face;
         if (FT_New_Face(ft,usable[id].file.c_str(),usable[id].index,&face)) continue;
@@ -146,8 +146,19 @@ int main(int argc, char **argv) {
         std::u32string text;
         std::string mask;
         std::string source;
-        unsigned kind=pick(10)==0?4:pick(corpus.empty()?3:4);
-        if (kind==4) {
+        unsigned category=pick(100);
+        unsigned kind=category<10?4:category<25?5:pick(corpus.empty()?3:4);
+        if (kind==5) {
+            source="ambiguity";
+            const std::vector<std::u32string> samples={
+                U"Vv Ww Xx Zz", U"Il1i lI1i", U"Oo0 oO0 G6",
+                U"Cc Ss Kk Pp", U"rn m nn mm", U"b d p q",
+                U"Wait.. then...", U"Really.... Yes.", U"..and then",
+                U"Wait… or wait..", U"(Hello) [Hello]", U"i j ! : ;",
+                U"5S 8B 2Z 9g", U"éèêë e ÉÈÊË", U"vv Vv VV ww Ww WW"
+            };
+            text=samples[pick(samples.size())];
+        } else if (kind==4) {
             source="music";
             char32_t note=pick(2)?U'♪':U'♫';
             const std::u32string phrase=U"Somewhere in the night";
