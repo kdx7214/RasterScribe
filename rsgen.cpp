@@ -14,13 +14,15 @@
 #include <vector>
 #include <tuple>
 #include <set>
+#include <codecvt>
+#include <locale>
 
 struct Font { std::string file; int index; std::string family; int weight, width, slant; };
 struct Glyph { int x, y, w, h; std::vector<unsigned char> pixels; };
 
 int main(int argc, char **argv) {
-    if (argc != 4) {
-        std::cerr << "Usage: rsgen directory count seed\n";
+    if (argc != 4 && argc != 5) {
+        std::cerr << "Usage: rsgen directory count seed [utf8_text_file]\n";
         return 1;
     }
     unsigned count, seed;
@@ -32,6 +34,29 @@ int main(int argc, char **argv) {
             !n || n > 1000000 || s > UINT32_MAX) return 1;
         count = unsigned(n); seed = unsigned(s);
     } catch (...) { return 1; }
+    const std::u32string alphabet=U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,?!'-:[]";
+    const std::u32string extra=U"ÀÁÂÄÆÇÈÉÊËÌÍÎÏÑÒÓÔÖŒÙÚÛÜŸßàáâäæçèéêëìíîïñòóôöœùúûüÿ¿¡«»’“”–—…♪♫";
+    std::wstring_convert<std::codecvt_utf8<char32_t>,char32_t> utf8;
+    std::vector<std::u32string> corpus;
+    if (argc==5) {
+        std::ifstream input(argv[4],std::ios::binary);
+        if (!input) {std::cerr<<"Cannot open text corpus\n";return 1;}
+        std::string row;
+        size_t rejected=0,number=0;
+        while (std::getline(input,row)) {
+            if (++number==1 && row.compare(0,3,"\xef\xbb\xbf")==0) row.erase(0,3);
+            if (!row.empty() && row.back()=='\r') row.pop_back();
+            try {
+                auto t=utf8.from_bytes(row);
+                if (utf8.converted()!=row.size() || t.empty() || t.size()>80 ||
+                    t.find_first_not_of(alphabet+extra+U" ")!=std::u32string::npos ||
+                    t.find_first_not_of(U" ")==std::u32string::npos) {++rejected;continue;}
+                corpus.push_back(std::move(t));
+            } catch (const std::range_error &) {++rejected;}
+        }
+        if (input.bad() || corpus.empty()) {std::cerr<<"No usable corpus lines or read error\n";return 1;}
+        std::cout<<"Corpus lines="<<corpus.size()<<" skipped="<<rejected<<'\n';
+    }
     std::set<std::string> excluded;
     std::ifstream config("fonts.exclude");
     if (!config) {
@@ -86,13 +111,12 @@ int main(int argc, char **argv) {
     std::sort(italics.begin(),italics.end(),[](const Font &a,const Font &b){
         return std::tie(a.file,a.index)<std::tie(b.file,b.index);
     });
-    const std::string alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,?!'-:[]";
     std::vector<Font> usable;
     for (const auto &font:fonts) {
         FT_Face face;
         if (FT_New_Face(ft,font.file.c_str(),font.index,&face)) continue;
         bool ok=FT_IS_SCALABLE(face) && !FT_Select_Charmap(face,FT_ENCODING_UNICODE);
-        for (unsigned char c:alphabet) if (!FT_Get_Char_Index(face,c)) ok=false;
+        for (char32_t c:alphabet) if (!FT_Get_Char_Index(face,c)) ok=false;
         FT_Done_Face(face);
         if (ok) usable.push_back(font);
     }
@@ -103,7 +127,7 @@ int main(int argc, char **argv) {
     }
     std::string dir=argv[1];
     std::ofstream labels(dir+"/labels.tsv"), inventory(dir+"/fonts.tsv");
-    labels<<"image\tfont_id\tpixel_size\ttext\titalic_mask\titalic_font_id\temboldened\n";
+    labels<<"image\tfont_id\tpixel_size\ttext\titalic_mask\titalic_font_id\temboldened\ttext_source\n";
     for (size_t i=0;i<usable.size();++i) inventory<<i<<'\t'<<usable[i].file<<'\t'<<usable[i].index<<'\n';
     for (size_t i=0;i<italics.size();++i) inventory<<usable.size()+i<<'\t'<<italics[i].file<<'\t'<<italics[i].index<<'\n';
     std::mt19937 rng(seed);
@@ -116,13 +140,44 @@ int main(int argc, char **argv) {
         if (FT_Select_Charmap(face,FT_ENCODING_UNICODE) || FT_Set_Pixel_Sizes(face,0,size)) {
             FT_Done_Face(face); continue;
         }
-        std::string text, mask;
-        unsigned len=8+pick(25), italic_start=pick(len), italic_end=italic_start+1+pick(len-italic_start);
-        unsigned mode=pick(3);
-        for (unsigned i=0;i<len;++i) {
-            text+= (i && i+1<len && text.back()!=' ' && pick(7)==0)?' ':alphabet[pick(alphabet.size())];
-            mask+= (mode==1 || (mode==2 && i>=italic_start && i<italic_end))?'1':'0';
+        std::u32string text;
+        std::string mask;
+        std::string source;
+        unsigned kind=pick(corpus.empty()?3:4);
+        if (kind==3) {
+            text=corpus[pick(corpus.size())];source="corpus";
+        } else if (kind==2) {
+            source="invented";
+            const std::u32string consonants=U"bcd fghjklmnprstvwxyz";
+            const std::u32string vowels=U"aeiou";
+            unsigned words=2+pick(4);
+            for (unsigned j=0;j<words;++j) {
+                if(j) text+=U' ';
+                unsigned syllables=1+pick(4);
+                for(unsigned k=0;k<syllables;++k) {
+                    char32_t c=consonants[pick(consonants.size())];
+                    if(c==U' ') c=U'k';
+                    if(k==0 && pick(3)==0) c-=32;
+                    text+=c;text+=vowels[pick(vowels.size())];
+                    if(pick(5)==0) text+=U'\'';
+                }
+            }
+        } else {
+            source=kind==0?"random":"multilingual";
+            unsigned len=8+pick(25);
+            for(unsigned i=0;i<len;++i) {
+                if(i && i+1<len && text.back()!=U' ' && pick(7)==0) text+=U' ';
+                else if(kind==1 && pick(5)==0) text+=extra[pick(extra.size())];
+                else text+=alphabet[pick(alphabet.size())];
+            }
         }
+        bool covered=true;
+        for(char32_t c:text) if(!FT_Get_Char_Index(face,c)) covered=false;
+        if(!covered) {FT_Done_Face(face);continue;}
+        unsigned len=text.size(), italic_start=pick(len), italic_end=italic_start+1+pick(len-italic_start);
+        unsigned mode=pick(3);
+        for(unsigned i=0;i<len;++i)
+            mask+=(mode==1 || (mode==2 && i>=italic_start && i<italic_end))?'1':'0';
         FT_Face italic=nullptr;
         int italic_id=-1;
         if (mode && pick(2)) {
@@ -139,7 +194,7 @@ int main(int argc, char **argv) {
                 if (italic) {
                     bool valid=FT_IS_SCALABLE(italic) && !FT_Select_Charmap(italic,FT_ENCODING_UNICODE)
                         && !FT_Set_Pixel_Sizes(italic,0,size);
-                    for (unsigned char c:text) if (!FT_Get_Char_Index(italic,c)) valid=false;
+                    for (char32_t c:text) if (!FT_Get_Char_Index(italic,c)) valid=false;
                     if (!valid) {FT_Done_Face(italic);italic=nullptr;}
                 }
             }
@@ -151,7 +206,7 @@ int main(int argc, char **argv) {
         bool ok=true;
         for (size_t i=0;i<text.size();++i) {
             FT_Face active=(mask[i]=='1' && italic)?italic:face;
-            if (FT_Load_Char(active,(unsigned char)text[i],FT_LOAD_DEFAULT|FT_LOAD_NO_BITMAP)) {ok=false;break;}
+            if (FT_Load_Char(active,text[i],FT_LOAD_DEFAULT|FT_LOAD_NO_BITMAP)) {ok=false;break;}
             if (mask[i]=='1' && !italic) FT_GlyphSlot_Oblique(active->glyph);
             if (heavy) FT_GlyphSlot_Embolden(active->glyph);
             if (FT_Render_Glyph(active->glyph,FT_RENDER_MODE_NORMAL)) {ok=false;break;}
@@ -198,7 +253,7 @@ int main(int argc, char **argv) {
         out.write(reinterpret_cast<const char*>(rgba.data()),rgba.size());
         out.close();
         if(!out) {std::cerr<<"Image write failed\n";break;}
-        labels<<name<<'\t'<<id<<'\t'<<size<<'\t'<<text<<'\t'<<mask<<'\t'<<(italic_id<0?-1:static_cast<int>(usable.size())+italic_id)<<'\t'<<heavy<<'\n';
+        labels<<name<<'\t'<<id<<'\t'<<size<<'\t'<<utf8.to_bytes(text)<<'\t'<<mask<<'\t'<<(italic_id<0?-1:static_cast<int>(usable.size())+italic_id)<<'\t'<<heavy<<'\t'<<source<<'\n';
         ++made;
     }
     labels.close();inventory.close();
