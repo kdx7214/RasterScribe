@@ -5,6 +5,7 @@
 #include <climits>
 #include <vector>
 #include <cerrno>
+#include <chrono>
 extern "C" {
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
@@ -43,6 +44,9 @@ int main(int argc, char **argv) {
     AVCodecContext *ctx = nullptr;
     AVPacket *packet = nullptr;
     int status = 1;
+    auto last_status = std::chrono::steady_clock::now();
+    int64_t position = AV_NOPTS_VALUE;
+    bool decoding = false;
     int stream = -1;
     unsigned packets = 0, events = 0, errors = 0;
     const AVCodec *codec = nullptr;
@@ -50,9 +54,11 @@ int main(int argc, char **argv) {
     AVDictionary *options = nullptr;
     if (analyzeduration) av_dict_set(&options, "analyzeduration", analyzeduration, 0);
     if (probesize) av_dict_set(&options, "probesize", probesize, 0);
+    std::fprintf(stderr, "Opening input...\n");
     int ret = avformat_open_input(&format, input, nullptr, &options);
     av_dict_free(&options);
     if (ret < 0) goto cleanup;
+    std::fprintf(stderr, "Analyzing streams...\n");
     ret = avformat_find_stream_info(format, nullptr);
     if (ret < 0) goto cleanup;
     for (unsigned i = 0; i < format->nb_streams; ++i)
@@ -103,6 +109,8 @@ int main(int argc, char **argv) {
     packet = av_packet_alloc();
     if (!packet) { ret = AVERROR(ENOMEM); goto cleanup; }
     std::printf("Decoder: %s; initial canvas: %dx%d\n", codec->name, ctx->width, ctx->height);
+    std::fprintf(stderr, "Decoding track %d (%s)...\n", track, codec->name);
+    decoding = true;
     while ((ret = av_read_frame(format, packet)) >= 0) {
         if (packet->stream_index == stream) {
             ++packets;
@@ -130,11 +138,34 @@ int main(int argc, char **argv) {
             }
             avsubtitle_free(&sub);
         }
+        if (packet->pts != AV_NOPTS_VALUE) {
+            int64_t t = av_rescale_q(packet->pts,
+                format->streams[packet->stream_index]->time_base, AV_TIME_BASE_Q);
+            if (position == AV_NOPTS_VALUE || t > position) position = t;
+        }
+        auto now = std::chrono::steady_clock::now();
+        if (now - last_status >= std::chrono::seconds(1)) {
+            last_status = now;
+            if (position != AV_NOPTS_VALUE) {
+                double seconds = position / 1000000.0;
+                if (format->start_time != AV_NOPTS_VALUE)
+                    seconds -= format->start_time / 1000000.0;
+                if (seconds < 0) seconds = 0;
+                if (format->duration > 0) {
+                    double percent = 100.0 * seconds / (format->duration / 1000000.0);
+                    if (percent > 100) percent = 100;
+                    std::fprintf(stderr, "Progress: %.1f%% | ", percent);
+                }
+                std::fprintf(stderr, "Position: %.1fs | ", seconds);
+            }
+            std::fprintf(stderr, "Events: %u | Errors: %u\n", events, errors);
+        }
         av_packet_unref(packet);
     }
     std::printf("Packets=%u events=%u decode_errors=%u\n", packets, events, errors);
     if (ret == AVERROR_EOF) { status = errors ? 1 : 0; ret = 0; }
 cleanup:
+    if (decoding) std::fprintf(stderr, "Decoding ended: %u events, %u errors.\n", events, errors);
     if (ret < 0) {
         char msg[AV_ERROR_MAX_STRING_SIZE];
         av_strerror(ret, msg, sizeof(msg));
