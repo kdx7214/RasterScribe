@@ -18,11 +18,10 @@ No CMake or Python. pkg-config is used by the current Makefile (1.8.1 tested). M
 | HarfBuzz | Font shaping | Training |
 | DirectWrite | Windows font discovery | Training |
 | Core Text | Possible macOS font discovery | Training |
-| LibTorch | Neural network training, possibly inference | Training; runtime TBD |
 
 Versions, installation instructions and license/redistribution review are pending selection. FFmpeg licensing depends on build configuration; verify before distribution. Prefer minimal dependencies and prebuilt libraries where suitable. No dependency management framework is required.
 
-## Initial development environment (Ubuntu, x86-64)
+## Initial development environment (Linux Mint 22.3, Ubuntu 24.04 package base, x86-64)
 
 Reported installed versions, not minimum requirements or verified build compatibility:
 
@@ -34,7 +33,7 @@ Reported installed versions, not minimum requirements or verified build compatib
 
 ## Adopted decoder dependency
 
-FFmpeg 6.1.1 libraries listed above are tested with the C++ decoder on Ubuntu 24.04 x86-64. They are build and runtime dependencies for decoding (recognition and real-example preparation). The FFmpeg CLI is only an optional inspection utility; MKVToolNix is only an optional sample extraction utility.
+FFmpeg 6.1.1 libraries listed above are tested with the C++ decoder on Linux Mint 22.3 (Ubuntu 24.04 package base), x86-64. They are build and runtime dependencies for decoding (recognition and real-example preparation). The FFmpeg CLI is only an optional inspection utility; MKVToolNix is only an optional sample extraction utility.
 
 Ubuntu development packages: `sudo apt install g++ make pkg-config libavformat-dev libavcodec-dev libavutil-dev`. This package command is guidance, not a newly tested installation. The existing Makefile links through pkg-config. No separate image library is needed for PAM export.
 
@@ -52,3 +51,20 @@ Ubuntu installation: `sudo apt install libfreetype-dev libfontconfig1-dev`.
 Verification: `pkg-config --modversion freetype2 fontconfig`.
 
 Both packages are installed, detected and successfully used to compile and run rsgen as of 2026-12-02. The FreeType value is the reported pkg-config version, not necessarily the upstream release number. Generator compilation is verified locally; minimum supported versions remain undetermined. These dependencies will not be required by the decoder or ordinary OCR inference. HarfBuzz remains a candidate; Windows font discovery is deferred.
+
+## Adopted neural network dependency
+
+LibTorch 2.7.1 CPU-only, Linux x86-64, C++11 ABI, shared with dependencies. Training dependency; final inference dependency remains undecided. PyTorch uses a BSD-style license; review bundled third-party notices before redistribution. Minimum supported version and other platforms are not established.
+
+Install the official archive locally (no root, Python or CMake):
+
+```sh
+mkdir -p ~/libraries
+cd ~/libraries
+wget https://download.pytorch.org/libtorch/cpu/libtorch-cxx11-abi-shared-with-deps-2.7.1%2Bcpu.zip -O libtorch-2.7.1-cpu.zip
+unzip libtorch-2.7.1-cpu.zip
+```
+
+From the repository, run `make rstorch_test && ./rstorch_test`. Override LIBTORCH_DIR if needed. The Makefile uses C++17, the C++11 ABI and an embedded runtime library path. Verified 2026-12-02 with GCC 13.3.0: gradient check passed, initial loss 10.0235, final loss 4.88853e-13. No warnings reported. Do not commit library binaries.
+
+Development hardware: Ryzen 7 9800X3D (8 cores/16 threads), 32 GB RAM, Radeon RX 9070 XT (16 GB VRAM), kernel 7.0.0-44-generic. Distribution rocminfo 5.7.1 fails to recognize the GPU; user reports successful GPU computation in HeHawk with Parakeet and speaker diarization. GPU-enabled LibTorch and ROCm compatibility remain unverified. Preserve the working HeHawk environment; CPU baseline first.
