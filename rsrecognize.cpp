@@ -8,7 +8,7 @@
 #include <locale>
 namespace fs=std::filesystem;
 int main(int argc,char**argv){
-    if(argc<4 || (argc>4 && std::string(argv[3])!="--images")){std::cerr<<"Usage: rsrecognize model.pt config.txt dataset OR rsrecognize model.pt config.txt --images image.pam ...\n";return 1;}
+    if(argc<4 || (argc>4 && std::string(argv[3])!="--images" && std::string(argv[3])!="--gaps")){std::cerr<<"Usage: rsrecognize model.pt config.txt dataset OR rsrecognize model.pt config.txt --images|--gaps image.pam ...\n";return 1;}
     try{
         std::ifstream cfg(argv[2]);
         std::string row;
@@ -30,7 +30,8 @@ int main(int argc,char**argv){
         Net model(codes.size());
         torch::load(model,std::string(argv[1]));
         model->eval();torch::NoGradGuard guard;
-        if(std::string(argv[3])=="--images"){
+        if(std::string(argv[3])=="--images" || std::string(argv[3])=="--gaps"){
+            bool gaps=std::string(argv[3])=="--gaps";
             if(argc<5)throw std::runtime_error("No images supplied");
             std::wstring_convert<std::codecvt_utf8<char32_t>,char32_t> utf8;
             for(int arg=4;arg<argc;++arg){
@@ -70,6 +71,15 @@ int main(int argc,char**argv){
                         auto input=torch::from_blob(pixels.data(),{int64_t(glyphs.size()),1,48,48},torch::kUInt8).to(torch::kFloat32)/255;
                         auto out=model->forward(input);
                         auto pc=out.first.argmax(1),pi=out.second.argmax(1);
+                        if(gaps){
+                            std::cout<<"Line height="<<bottom-top<<"\ncharacter\tx\twidth\tgap\titalic\n";
+                            for(size_t i=0;i<glyphs.size();++i){
+                                const auto& g=glyphs[i];
+                                std::cout<<utf8.to_bytes(char32_t(codes.at(pc[i].item<int64_t>())))<<'\t'<<g.x<<'\t'<<g.w<<'\t';
+                                if(i)std::cout<<g.x-glyphs[i-1].x-glyphs[i-1].w;else std::cout<<"-";
+                                std::cout<<'\t'<<pi[i].item<int64_t>()<<'\n';
+                            }
+                        }
                         bool italic=false;
                         int prev=-1;
                         for(size_t i=0;i<glyphs.size();++i){
