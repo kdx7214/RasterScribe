@@ -35,7 +35,7 @@ Text parse(const std::string& s){
 }
 bool whitespace(char32_t c){return c==U' '||c==U'\n';}
 int main(int argc,char** argv){
-    if(argc!=2){std::cerr<<"Usage: rsalign review_directory\n";return 1;}
+    if(argc!=2&&argc!=3){std::cerr<<"Usage: rsalign review_directory [output_directory]\n";return 1;}
     try{
         fs::path dir=argv[1];
         if(!fs::exists(dir/".complete"))throw std::runtime_error("Incomplete queue");
@@ -43,6 +43,10 @@ int main(int argc,char** argv){
         if(!queue)throw std::runtime_error("Cannot read queue");
         std::string row;std::set<std::string> ids;
         size_t accepted=0,rejected=0,total=0,chars=0,styles=0;
+        std::string pixels;
+        std::ostringstream labels;
+        labels<<"codepoint\titalic\n";
+        if(argc==3&&fs::exists(argv[2]))throw std::runtime_error("Output directory already exists");
         while(std::getline(queue,row)){
             auto tab=row.find('\t');auto id=row.substr(0,tab);
             if(tab==std::string::npos||id.empty()||id.find_first_not_of("0123456789")!=std::string::npos||!ids.insert(id).second)
@@ -77,6 +81,15 @@ int main(int argc,char** argv){
                 for(size_t i=0;i<o.size();++i)
                     if((whitespace(o[i].cp)||whitespace(v[i].cp))&&o[i].cp!=v[i].cp)
                         throw std::runtime_error("Whitespace structure changed");
+                if(argc==3){
+                    auto bytes=read(dir/(id+".glyphs.bin"));
+                    if(bytes.size()!=n*2304)throw std::runtime_error("Binary read size mismatch");
+                    for(size_t i=0;i<bytes.size();i+=2304)
+                        if(bytes.find_first_not_of(char(0),i)==std::string::npos||bytes.find_first_not_of(char(0),i)>=i+2304)
+                            throw std::runtime_error("Empty normalized glyph");
+                    pixels+=bytes;
+                    for(const auto& ch:v)if(!whitespace(ch.cp))labels<<unsigned(ch.cp)<<'\t'<<ch.italic<<'\n';
+                }
                 size_t c=0,t=0,g=0;
                 std::cout<<"Entry "<<id<<": candidate, "<<n<<" glyphs\n";
                 for(size_t i=0;i<o.size();++i){
@@ -89,6 +102,15 @@ int main(int argc,char** argv){
             }catch(const std::exception& e){++rejected;std::cout<<"Entry "<<id<<": rejected: "<<e.what()<<"\n";}
         }
         std::cout<<"Candidate entries="<<accepted<<" Rejected="<<rejected<<" Glyphs="<<total<<" Character corrections="<<chars<<" Italic corrections="<<styles<<"\n";
+        if(argc==3&&accepted&&!rejected){
+            fs::path out=argv[2];
+            if(!fs::create_directory(out))throw std::runtime_error("Cannot create output directory");
+            std::ofstream bin(out/"glyphs.bin",std::ios::binary),lab(out/"labels.tsv");
+            bin.write(pixels.data(),pixels.size());lab<<labels.str();
+            bin.close();lab.close();
+            if(!bin||!lab)throw std::runtime_error("Export failed; discard incomplete output directory");
+            std::cout<<"Exported "<<total<<" glyphs\n";
+        }else if(argc==3)std::cout<<"No export: all entries must pass\n";
         return rejected||!accepted?1:0;
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }
