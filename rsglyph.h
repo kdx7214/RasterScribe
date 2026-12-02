@@ -74,8 +74,11 @@ inline std::array<uint8_t,input_size*input_size> glyph_input(const Image &im,con
     std::array<uint8_t,input_size*input_size> result{};
     for(int j=0;j<dh;++j) for(int i=0;i<dw;++i) {
         int sx=x+(2*i+1)*w/(2*dw),sy=y+(2*j+1)*h/(2*dh);
+        const auto *p=&im.rgba[(size_t(sy)*im.w+sx)*4];
+        // Initial bright-foreground mask: reject transparent and dark outline pixels.
+        unsigned luminance=(77u*p[0]+150u*p[1]+29u*p[2])/256;
         result[(j+(input_size-dh)/2)*input_size+i+(input_size-dw)/2]=
-            im.rgba[(size_t(sy)*im.w+sx)*4+3]?255:0;
+            p[3] && luminance>=64?255:0;
     }
     return result;
 }
