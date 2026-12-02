@@ -9,28 +9,38 @@ mkdir -p "$out"
 manifest="$out/selection.tsv"
 if [[ ! -f $manifest ]]; then
     [[ -f $inventory ]] || { echo "Inventory not found" >&2; exit 1; }
-    # One track per title per resolution category, preferring English.
-    awk -F '\t' 'NR==1 {next} $4=="dvd_subtitle" || $4=="hdmv_pgs_subtitle" {
-        priority=($5=="eng"?0:1)
-        print priority "\t" $0
+    # Prefer English within each title/category, then rank titles by a stable hash.
+    awk -F '\t' 'NR>1 && ($4=="dvd_subtitle" || $4=="hdmv_pgs_subtitle") {
+        print ($5=="eng"?0:1) "\t" $0
     }' "$inventory" | sort -t $'\t' -k1,1n -k2,2 -k3,3n |
     awk -F '\t' '
-    BEGIN {OFS="\t"; print "id","path","track","stream_index","codec","language","width","height","title"}
+    BEGIN {OFS="\t"; for(i=32;i<127;i++) ord[sprintf("%c",i)]=i}
     {
         category=$5 ":" $7 "x" $8
-        if ($5=="dvd_subtitle") {
-            if ($7==720 && $8==480) cap=20
-            else if ($7==720 && $8==576) cap=10
-            else if ($7==1920 && $8==1080) cap=20
-            else cap=5
-        } else cap=($7=="1920" && $8=="1080"?20:10)
         title=$2
+        group=(title ~ /\/Series\// ? "series" : "other")
         sub(/\/Season [^/]+\/[^/]+$/, "", title)
         key=category SUBSEP title
-        if (seen[key] || counts[category]>=cap) next
-        seen[key]=1; counts[category]++
-        printf "%04d", ++id
+        if(seen[key]++) next
+        hash=42
+        for(i=1;i<=length(key);i++) hash=(hash*131+ord[substr(key,i,1)])%2147483647
+        printf "%s\t%s\t%010d",category,group,hash
         for(i=2;i<=NF;i++) printf "\t%s",$i
+        printf "\n"
+    }' | sort -t $'\t' -k1,1 -k2,2 -k3,3n -k4,4 |
+    awk -F '\t' '
+    BEGIN {print "id\tpath\ttrack\tstream_index\tcodec\tlanguage\twidth\theight\ttitle"}
+    {
+        category=$1
+        if ($7=="dvd_subtitle") {
+            if ($9==720 && $10==480) cap=10
+            else if ($9==720 && $10==576) cap=5
+            else if ($9==1920 && $10==1080) cap=10
+            else cap=3
+        } else cap=($9=="1920" && $10=="1080"?10:5)
+        if(counts[category SUBSEP $2]++>=cap) next
+        printf "%04d", ++id
+        for(i=4;i<=NF;i++) printf "\t%s",$i
         printf "\n"
     }' > "$manifest.tmp"
     mv "$manifest.tmp" "$manifest"
