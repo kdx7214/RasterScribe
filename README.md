@@ -20,6 +20,27 @@ C++ and handwritten GNU Makefiles only; no CMake or Python. Linux and Windows ar
 
 Simplicity wherever possible.
 
+## Quick start (current development workflow)
+
+On Linux, install the development dependencies listed in [DEPENDENCIES.md](DEPENDENCIES.md), including CPU LibTorch for training and recognition. Qt6 is needed only for the optional review application.
+
+```sh
+make -s rsdecode rsgen rstrain rsrecognize rsdiag
+make -s rsreview
+mkdir -p experiments
+```
+
+The intended final recognition pipeline is bitmap subtitle input -> decoding -> recognition -> timed UTF-8 SRT. Full-track recognition and SRT writing are not implemented yet. The following working development workflow exports images, trains or loads a model, recognizes images, and optionally reviews the results. Run commands from the repository root; use fresh output directories.
+
+```sh
+./rsdecode --track 1 --max-cues 10 --export experiments/example_export input.mkv
+./rsgen experiments/example_synthetic 1000 42
+./rstrain experiments/example_synthetic experiments/example_run 10 32 0 42 300 line
+./rsrecognize experiments/example_run/final.pt experiments/example_run/config.txt --components experiments/example_export/*.pam
+```
+
+Replace input.mkv and the track number with your own source and selected subtitle track. The example training run is a starting experiment, not a recommended production model or an accuracy guarantee. Existing compatible model/config pairs can be used instead of training a new model.
+
 ## Decoder probe
 
 Build with `make` (C++17 and FFmpeg development libraries required). Run `./rsdecode [--track N] [--analyzeduration us] [--probesize bytes] [--export directory] input`. Multiple tracks are listed when no selection is supplied; track numbers are one-based. Export requires a new directory with an existing parent. Progress and warnings go to stderr. This is a development tool, not an SRT converter yet.
@@ -31,6 +52,25 @@ Build with `make rsgen` (FreeType and Fontconfig development libraries required)
 ## Initial trainer
 
 Build `make rstrain` with CPU LibTorch (see dependencies). Run `./rstrain dataset run_directory [epochs [batch_size [max_training_glyphs [seed [autosave_seconds [glyph|line]]]]]]`. Repeat the dataset and run directory to resume an interrupted run. Recognition merges common typographic dash/minus variants into ASCII hyphen and typographic apostrophe variants into ASCII apostrophe; original codepoints remain in source labels and error reports. Build `make rsdiag` and run `./rsdiag dataset run_directory epoch` to summarize character confusions by font, pixel size and formatting. Keep datasets, checkpoints and model experiments local. Synthetic glyph learning, checkpoint fallback, periodic autosave and mid-epoch continuation verified. Line-relative mode reached 94.18% character and 97.98% peak italic accuracy on synthetic validation (different epochs); experimental real segmentation is working; full-track SRT output remains pending.
+
+### Training basics
+
+- Generate a reproducible labeled dataset with rsgen; retain its manifests and font inventory.
+- Train in a new run directory. Epochs are complete passes through the training subset; batch size controls glyphs per optimizer step. A maximum training glyph count of 0 uses all training glyphs. Seed controls deterministic selection/order; autosave interval is in seconds. Line mode preserves line-relative glyph geometry.
+- Ctrl+C requests a clean checkpoint and exit after the current batch. Repeat the original command to continue the interrupted run. Keep training.state and both checkpoint files.
+- Inspect epoch_N.txt, failures_N.tsv and model_N.pt. For example:
+
+```sh
+./rsdiag experiments/example_synthetic experiments/example_run 10
+```
+
+- To deliberately initialize a new run from a compatible retained model, rather than resume an interrupted run:
+
+```sh
+./rstrain experiments/example_synthetic experiments/example_retrain 10 32 0 42 300 line --init experiments/example_run/final.pt experiments/example_run/config.txt
+```
+
+Initialization copies compatible shared parameters and matching character classes, with a fresh optimizer. Preserve prior models and evaluate on independent data; synthetic validation alone does not establish real subtitle accuracy. Real verified glyph ingestion is under development.
 
 ## Experimental recognition
 
@@ -46,6 +86,22 @@ Build `make rsreview` with Qt6Widgets. Generate a new queue using the existing c
 ```
 
 Use a new queue directory for generation; reopen an existing queue to proofread again. The GUI opens at the first entry, displays the original bitmap and existing correction (or initial OCR), supports bitmap zoom, visual Ctrl+I and direct HTML italic tags, and saves with Ctrl+S before advancing one entry. Saving the last entry closes the program. Click entries to revisit. Both editors use DejaVu Sans Mono 14pt to distinguish ambiguous characters. Unsaved changes require discard confirmation. Original OCR remains unchanged; atomic verified text files are separate. Keep queues local. Queue entries are individual rectangles, not assembled timed cues; glyph extraction and real-data training are pending.
+
+### Review an exported collection
+
+```sh
+./rsrecognize experiments/example_run/final.pt experiments/example_run/config.txt --review experiments/example_review experiments/example_export/*.pam
+./rsreview experiments/example_review
+```
+
+The queue preserves the supplied image argument order (shell glob ordering may be lexical rather than numeric). Alternatively launch rsreview without arguments and choose Open review list.
+
+1. Inspect the original bitmap; adjust zoom if necessary.
+2. Correct the prefilled recognition text, including exact punctuation, spaces and line breaks. Use Visual mode with Ctrl+I or HTML mode with literal italic tags.
+3. Press Save or Ctrl+S even when no correction is needed, but only when satisfied with the transcription. This verifies the entry and advances. The last save exits.
+4. Reopen the queue to proofread again from the beginning. Click an entry to revisit it. If uncertain, do not verify it; close or select another entry, discarding unsaved edits if prompted.
+
+Queue files: queue.tsv (ordered IDs and absolute image paths), model.txt (model/config paths and recognition mode), ID.ocr.txt (original OCR), ID.verified.txt (saved corrections), ID.glyphs.tsv and ID.glyphs.bin (predictions, geometry and exact normalized 48x48 byte inputs, in newer queues), and .complete (successful generation). Keep the source images available at their recorded paths. The GUI does not train a model; glyph alignment and real-data ingestion will be separate steps. Never commit private subtitle images, text, generated datasets or experimental weights.
 
 ## Local bitmap subtitle inventory and raster survey
 
