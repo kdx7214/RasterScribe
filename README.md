@@ -35,3 +35,9 @@ Build `make rstrain` with CPU LibTorch (see dependencies). Run `./rstrain datase
 ## Experimental recognition
 
 Build `make rsrecognize`. Run `./rsrecognize model.pt config.txt dataset` to reproduce saved-run synthetic validation, or `./rsrecognize model.pt config.txt --components image.pam ...` for experimental real bitmap OCR with italic tags. `--images` uses projection segmentation; `--gaps` adds projection-based spacing diagnostics. Word spacing is estimated independently per line. Tested on 30 real subtitle images across SD/HD VobSub and PGS; real accuracy not yet quantified. No SRT output or language correction.
+
+## Local bitmap subtitle inventory and raster survey
+
+Run `bash scan_bitmap_subs.sh /mnt/disk3` to recursively discover bitmap subtitle tracks without extracting images. The persistent local candidate list is **`experiments/bitmap_inventory.tsv`**; probe errors are appended to `experiments/bitmap_inventory.tsv.errors`. An optional second argument selects another inventory filename. Columns: path, one-based subtitle track ordinal, FFmpeg stream index, codec, language, width, height, title. Unknown dimensions/languages are possible. A completed scan replaces the inventory; interrupted scans do not resume. Keep the inventory and extracted data local, not in Git.
+
+Run `bash collect_rasters.sh source_directory output_directory [episode_limit] [language]` to collect full episode tracks (defaults: five episodes, eng; use all for all languages). Each track has source.txt, export/, raster.txt and a .complete marker. Build `make rsfontdiag`; run `./rsfontdiag --raster export_directory` for raster statistics. The decoder also accepts `--max-cues N` for consecutive opening-cue surveys; VobSub tested, PGS limited extraction awaiting verification. Full-track decoding remains the default.
