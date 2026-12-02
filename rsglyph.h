@@ -113,6 +113,17 @@ inline std::array<uint8_t,input_size*input_size> line_glyph_input(
         unsigned luminance=(77u*p[0]+150u*p[1]+29u*p[2])/256;
         result[j*48+i]=p[3]&&luminance>=64?255:0;
     }
+    // Preserve thin foreground strokes that nearest-neighbor downsampling
+    // might otherwise miss. Project every foreground source pixel as well.
+    if(scale<1.0)for(int y=0;y<g.h;++y)for(int x=0;x<g.w;++x){
+        const auto* p=&im.rgba[(size_t(g.y+y)*im.w+g.x+x)*4];
+        unsigned luminance=(77u*p[0]+150u*p[1]+29u*p[2])/256;
+        if(p[3]&&luminance>=64){
+            int i=int(std::floor(left+(x+0.5)*scale));
+            int j=int(std::floor(top+(y+0.5)*scale));
+            if(i>=0&&i<48&&j>=0&&j<48)result[j*48+i]=255;
+        }
+    }
     return result;
 }
 }
