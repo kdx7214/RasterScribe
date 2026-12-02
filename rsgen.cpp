@@ -127,14 +127,16 @@ int main(int argc, char **argv) {
     }
     std::string dir=argv[1];
     std::ofstream labels(dir+"/labels.tsv"), inventory(dir+"/fonts.tsv");
-    labels<<"image\tfont_id\tpixel_size\ttext\titalic_mask\titalic_font_id\temboldened\ttext_source\tlines\talignment\n";
+    labels<<"image\tfont_id\tpixel_size\ttext\titalic_mask\titalic_font_id\temboldened\ttext_source\tlines\talignment\tprofile\n";
     for (size_t i=0;i<usable.size();++i) inventory<<i<<'\t'<<usable[i].file<<'\t'<<usable[i].index<<'\n';
     for (size_t i=0;i<italics.size();++i) inventory<<usable.size()+i<<'\t'<<italics[i].file<<'\t'<<italics[i].index<<'\n';
     std::mt19937 rng(seed);
     auto pick=[&](unsigned n){return rng()%n;};
     unsigned made=0;
     for (unsigned attempt=0; made<count && attempt<count*100; ++attempt) {
-        unsigned id=pick(usable.size()), size=18+pick(15);
+        unsigned profile=pick(3);
+        unsigned id=pick(usable.size()), size=profile==0?18+pick(15):36+pick(37);
+        const char *profile_name=profile==0?"sd_vobsub":profile==1?"hd_vobsub":"pgs";
         FT_Face face;
         if (FT_New_Face(ft,usable[id].file.c_str(),usable[id].index,&face)) continue;
         if (FT_Select_Charmap(face,FT_ENCODING_UNICODE) || FT_Set_Pixel_Sizes(face,0,size)) {
@@ -143,8 +145,19 @@ int main(int argc, char **argv) {
         std::u32string text;
         std::string mask;
         std::string source;
-        unsigned kind=pick(corpus.empty()?3:4);
-        if (kind==3) {
+        unsigned kind=pick(10)==0?4:pick(corpus.empty()?3:4);
+        if (kind==4) {
+            source="music";
+            char32_t note=pick(2)?U'♪':U'♫';
+            const std::u32string phrase=U"Somewhere in the night";
+            switch(pick(5)) {
+                case 0: text+=note;break;
+                case 1: text=note+std::u32string(U"\n")+phrase;break;
+                case 2: text=note+std::u32string(U" ")+phrase+U" "+note;break;
+                case 3: text=note+std::u32string(U"\n")+phrase+U"\nI hear your voice";break;
+                default: text=phrase+U"\n"+note;break;
+            }
+        } else if (kind==3) {
             text=corpus[pick(corpus.size())];source="corpus";
         } else if (kind==2) {
             source="invented";
@@ -174,7 +187,7 @@ int main(int argc, char **argv) {
         unsigned wanted=pick(100);
         wanted=wanted<40?1:wanted<85?2:3;
         // Split at existing spaces where possible; otherwise split random text.
-        for (unsigned k=1;k<wanted;++k) {
+        for (unsigned k=1;source!="music" && k<wanted;++k) {
             size_t start=text.find_last_of(U'\n');
             start=start==std::u32string::npos?0:start+1;
             size_t remaining=text.size()-start;
@@ -251,11 +264,12 @@ int main(int argc, char **argv) {
         finish_line();
         if (italic) FT_Done_Face(italic);
         FT_Done_Face(face);
-        constexpr int pad=3;
+        int outline=profile==0?1+pick(2):2+pick(4);
+        int pad=outline+1;
         int width=0;
         for(const auto &l:lines) width=std::max(width,l.right-l.left);
         unsigned align=pick(3);
-        int gap=3+pick(6), yoff=0;
+        int gap=profile==0?3+pick(6):6+pick(11), yoff=0;
         for(const auto &l:lines) {
             int spare=width-(l.right-l.left);
             int xoff=align==0?0:align==1?spare/2:spare;
@@ -267,18 +281,29 @@ int main(int argc, char **argv) {
         }
         int w=width+2*pad,h=yoff-gap+2*pad;
         left=top=0;
-        if (!ok || w>720 || h>480 || w<5 || h<5) continue;
+        if (!ok || w>(profile==0?720:1920) || h>(profile==0?480:1080) || w<5 || h<5) continue;
         std::vector<uint8_t> coverage(size_t(w)*h,0), rgba(size_t(w)*h*4,0);
         for (const auto &g:glyphs) for(int y=0;y<g.h;++y) for(int x=0;x<g.w;++x) {
             auto &p=coverage[size_t(g.y-top+pad+y)*w+g.x-left+pad+x];
             p=std::max(p,g.pixels[size_t(y)*g.w+x]);
         }
         bool aa=pick(2);
-        int outline=1+pick(2);
+        
         for(int y=0;y<h;++y) for(int x=0;x<w;++x) {
             auto p=coverage[size_t(y)*w+x];
             auto *dst=&rgba[(size_t(y)*w+x)*4];
-            if(p>=128 || (aa && p>=32)) {
+            if(profile==2) {
+                unsigned edge=0;
+                for(int dy=-outline;dy<=outline;++dy) for(int dx=-outline;dx<=outline;++dx) {
+                    int xx=x+dx,yy=y+dy;
+                    if(xx>=0 && xx<w && yy>=0 && yy<h)
+                        edge=std::max(edge,unsigned(coverage[size_t(yy)*w+xx]));
+                }
+                // Composite white glyph over black outline, quantized to 16 levels each.
+                unsigned a=(edge+8)/17*17;
+                unsigned gray=edge?((unsigned(p)*255/edge+8)/17)*17:0;
+                dst[0]=dst[1]=dst[2]=a?gray:0;dst[3]=a;
+            } else if(p>=128 || (aa && p>=32)) {
                 dst[0]=dst[1]=dst[2]=p>=128?235:145;dst[3]=255;
             } else {
                 for(int dy=-outline;dy<=outline;++dy) for(int dx=-outline;dx<=outline;++dx) {
@@ -298,7 +323,7 @@ int main(int argc, char **argv) {
             if(c==U'\n') encoded+="\\n";
             else encoded+=utf8.to_bytes(c);
         }
-        labels<<name<<'\t'<<id<<'\t'<<size<<'\t'<<encoded<<'\t'<<mask<<'\t'<<(italic_id<0?-1:static_cast<int>(usable.size())+italic_id)<<'\t'<<heavy<<'\t'<<source<<'\t'<<lines.size()<<'\t'<<(align==0?"left":align==1?"center":"right")<<'\n';
+        labels<<name<<'\t'<<id<<'\t'<<size<<'\t'<<encoded<<'\t'<<mask<<'\t'<<(italic_id<0?-1:static_cast<int>(usable.size())+italic_id)<<'\t'<<heavy<<'\t'<<source<<'\t'<<lines.size()<<'\t'<<(align==0?"left":align==1?"center":"right")<<'\t'<<profile_name<<'\n';
         ++made;
     }
     labels.close();inventory.close();
