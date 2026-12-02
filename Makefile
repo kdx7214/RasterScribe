@@ -25,9 +25,12 @@ rstrain_smoke: rstrain_smoke.cpp rsglyph.h
 rsdiag: rsdiag.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
 
-rstrain: rstrain.cpp rsglyph.h rsnormalize.h
+rstrain: rstrain.cpp rsglyph.h rsnormalize.h rsnet.h
+	$(CXX) $(CPPFLAGS) $(TORCH_CFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(TORCH_LIBS) $(LDLIBS)
+
+rsrecognize: rsrecognize.cpp rsnet.h rsglyph.h rsnormalize.h
 	$(CXX) $(CPPFLAGS) $(TORCH_CFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(TORCH_LIBS) $(LDLIBS)
 
 .PHONY: clean
 clean:
-	$(RM) rsdecode rsgen rstorch_test rsglyph_test rstrain_smoke rstrain rsdiag
+	$(RM) rsdecode rsgen rstorch_test rsglyph_test rstrain_smoke rstrain rsdiag rsrecognize
