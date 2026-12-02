@@ -11,13 +11,13 @@ This is a single-person and AI project, not a large team. Use straightforward fu
 
 ## Requirements
 
-Recognize visible subtitle text verbatim from VobSub (IDX/SUB) and PGS (SUP), producing UTF-8 SRT with source timing, line breaks, spacing and italic spans, including partial words. Do not rewrite, correct, translate, reconstruct missing subtitles or use audio, dictionaries for autocorrection, or LLMs. No GUI. Preserve geometry without horizontal distortion. Support English, French, German, Spanish and Italian, including diacritics, punctuation and music notes; exact character inventory and CC608 compatibility policy remain open. Bitmap evidence cannot always distinguish whitespace types or original indentation; SRT has positioning limitations.
+Recognize visible subtitle text verbatim from VobSub (IDX/SUB) and PGS (SUP), including tracks in MKV containers, producing UTF-8 SRT with source timing, line breaks, spacing and italic spans, including partial words. Do not rewrite, correct, translate, reconstruct missing subtitles or use audio, dictionaries for autocorrection, or LLMs. No GUI. Preserve geometry without horizontal distortion. Support English, French, German, Spanish and Italian, including diacritics, punctuation and music notes; exact character inventory and CC608 compatibility policy remain open. Bitmap evidence cannot always distinguish whitespace types or original indentation; SRT has positioning limitations.
 
 Use C++ for recognition and training, GNU Make with handwritten Makefiles, never CMake or Python. Target Linux and Windows; macOS source portability is desirable but testing is not currently available. Keep runtime lightweight, CPU baseline with optional GPU acceleration. No network, telemetry or accounts required. Publish source, training tools and trained model for unrestricted use, under 0BSD where rights permit; do not distribute fonts, real subtitle samples or generated training images.
 
 ## Full pipeline
 
-Recognition: IDX/SUB or SUP -> decode bitmap, palette, geometry and timestamps -> prepare images without losing visual evidence -> neural recognition of text, italics and spacing -> assemble cues -> UTF-8 SRT.
+Recognition: IDX/SUB, SUP or MKV -> decode bitmap, palette, geometry and timestamps -> prepare images without losing visual evidence -> neural recognition of text, italics and spacing -> assemble cues -> UTF-8 SRT.
 
 Training: synthetic labeled examples and human-verified real examples -> train -> evaluate on independent held-out data -> model used by recognition -> select failures and uncertain examples -> human correction and targeted synthetic generation -> retrain.
 
@@ -40,7 +40,7 @@ Keep synthetic training, verified real training and held-out real validation sep
 ## Milestones
 
 0. Documentation and local environment.
-1. Decode real VobSub and PGS images and inspect rasterization.
+1. Decode real VobSub and PGS images and inspect rasterization. **Initial milestone complete (2026-12-02).**
 2. Generate minimal synthetic labeled examples.
 3. Train a minimal model.
 4. Convert a real track to valid SRT, including mixed italics.
@@ -53,4 +53,12 @@ Functional success is a complete track conversion; learning success is measurabl
 
 ## Open implementation decisions
 
-FFmpeg decoding, FreeType/HarfBuzz rendering and LibTorch training are candidates. Choose dependencies after checking suitability, licensing and Make-based builds. Model architecture, inference runtime/export without Python, Windows toolchain, exact alphabet and correction interchange remain open. Subtitle Edit integration beyond manual review is deferred. Maintain DEPENDENCIES.md as dependencies are adopted.
+FFmpeg libraries are adopted for decoding. FreeType/HarfBuzz rendering and LibTorch training remain candidates. Choose dependencies after checking suitability, licensing and Make-based builds. Model architecture, inference runtime/export without Python, Windows toolchain, exact alphabet and correction interchange remain open. Subtitle Edit integration beyond manual review is deferred. Maintain DEPENDENCIES.md as dependencies are adopted.
+
+## Decoder implementation
+
+Use one FFmpeg library decoding path for standalone files and containers, without temporary extraction, caching or storage-specific optimization. Automatically select a sole subtitle track; list all subtitle tracks only when multiple exist and no selection is given. Explicit `--track N` uses one-based subtitle numbering. Report language, codec, title, default/forced flags and unsupported formats. Warn whenever multiple tracks exist: supplemental subtitles may not be marked forced. Combining tracks is a human decision.
+
+Expose FFmpeg `--analyzeduration` (microseconds) and `--probesize` (bytes), retaining library defaults when omitted. Report progress on stderr from container timestamps, approximately once per second while reading packets; no monitoring thread.
+
+Use integer microsecond timestamps, VobSub embedded display offsets and PGS subsequent presentation/clear events. Report unresolved timing rather than inventing it. Optional PAM export preserves native rectangle geometry and RGBA colors/alpha, with a TSV manifest; original palette indices are not separately exported. Multiple rectangles are supported in code but not specifically validated. No exhaustive independent pixel comparison is planned; practical validation will come from generated SRT and targeted investigation if problems appear.
