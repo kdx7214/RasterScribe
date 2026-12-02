@@ -1,9 +1,66 @@
 #include "rsglyph.h"
 #include <iostream>
 #include <iomanip>
+#include <filesystem>
+#include <map>
+#include <set>
+
+static void raster_stats(const std::string& dir){
+    std::map<unsigned,size_t> palette;
+    size_t images=0,visible=0,bright=0,partial=0,mid=0,edges=0,area=0;
+    std::map<int,size_t> heights;
+    for(const auto& entry:std::filesystem::directory_iterator(dir)){
+        if(!entry.is_regular_file()||entry.path().extension()!=".pam")continue;
+        auto im=rs::read_pam(entry.path().string());
+        ++images;
+        area+=size_t(im.w)*im.h;
+        std::vector<bool> rows(im.h,false);
+        auto fg=[&](int x,int y){
+            if(x<0||y<0||x>=im.w||y>=im.h)return false;
+            const auto* p=&im.rgba[(size_t(y)*im.w+x)*4];
+            return p[3]&&(77u*p[0]+150u*p[1]+29u*p[2])/256>=64;
+        };
+        for(int y=0;y<im.h;++y)for(int x=0;x<im.w;++x){
+            const auto* p=&im.rgba[(size_t(y)*im.w+x)*4];
+            if(!p[3])continue;
+            ++visible;
+            ++palette[(unsigned(p[0])<<24)|(unsigned(p[1])<<16)|(unsigned(p[2])<<8)|p[3]];
+            if(p[3]<255)++partial;
+            if(!fg(x,y))continue;
+            ++bright;rows[y]=true;
+            if((77u*p[0]+150u*p[1]+29u*p[2])/256<192)++mid;
+            if(!fg(x-1,y)||!fg(x+1,y)||!fg(x,y-1)||!fg(x,y+1))++edges;
+        }
+        int run=0;
+        for(bool row:rows){if(row)++run;else if(run){++heights[run];run=0;}}
+        if(run)++heights[run];
+    }
+    if(!images)throw std::runtime_error("No PAM images in "+dir);
+    auto pct=[](size_t n,size_t d){return d?100.0*n/d:0.0;};
+    std::cout<<std::fixed<<std::setprecision(2)
+        <<"Directory: "<<dir<<"\nImages: "<<images
+        <<"\nVisible pixels: "<<visible<<"\nForeground / image area (%): "<<pct(bright,area)
+        <<"\nForeground / visible (%): "<<pct(bright,visible)
+        <<"\nPartial alpha / visible (%): "<<pct(partial,visible)
+        <<"\nMid luminance / foreground (%): "<<pct(mid,bright)
+        <<"\nBoundary / foreground (%): "<<pct(edges,bright)
+        <<"\nDistinct visible RGBA values: "<<palette.size()<<"\n";
+    std::vector<std::pair<unsigned,size_t>> colors(palette.begin(),palette.end());
+    std::sort(colors.begin(),colors.end(),[](const auto& a,const auto& b){return a.second>b.second;});
+    std::cout<<"Top RGBA colors (hex, pixel count):\n";
+    for(size_t i=0;i<std::min<size_t>(10,colors.size());++i)
+        std::cout<<std::hex<<std::setw(8)<<std::setfill('0')<<colors[i].first<<std::dec<<std::setfill(' ')<<'\t'<<colors[i].second<<'\n';
+    std::cout<<"Foreground row-run heights (pixels:count):\n";
+    for(const auto& h:heights)std::cout<<h.first<<':'<<h.second<<' ';
+    std::cout<<"\n";
+}
 
 int main(int argc,char** argv) {
-    if(argc!=2){std::cerr<<"Usage: rsfontdiag dataset\n";return 1;}
+    if(argc==3&&std::string(argv[1])=="--raster"){
+        try{raster_stats(argv[2]);return 0;}
+        catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+    }
+    if(argc!=2){std::cerr<<"Usage: rsfontdiag dataset | --raster directory\n";return 1;}
     try {
         const std::string dir=argv[1];
         const auto labels=rs::read_labels(dir);
