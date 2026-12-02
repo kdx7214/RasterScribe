@@ -10,7 +10,7 @@ RasterScribe does not perform audio recognition, translation, language correctio
 
 ## Development status
 
-Initial bitmap decoder milestone complete; no working OCR implementation yet. The C++ decoder uses FFmpeg libraries and supports timed cues and optional native RGBA PAM export. The goal is a complete recognition and training pipeline, followed by measured improvements on unseen real subtitles.
+Initial bitmap decoder and synthetic training generator milestones complete; no working OCR implementation yet. The C++ decoder uses FFmpeg libraries and supports timed cues and optional native RGBA PAM export. The goal is a complete recognition and training pipeline, followed by measured improvements on unseen real subtitles.
 
 C++ and handwritten GNU Makefiles only; no CMake or Python. Linux and Windows are target platforms.
 
@@ -23,3 +23,7 @@ Simplicity wherever possible.
 ## Decoder probe
 
 Build with `make` (C++17 and FFmpeg development libraries required). Run `./rsdecode [--track N] [--analyzeduration us] [--probesize bytes] [--export directory] input`. Multiple tracks are listed when no selection is supplied; track numbers are one-based. Export requires a new directory with an existing parent. Progress and warnings go to stderr. This is a development tool, not an SRT converter yet.
+
+## Synthetic generator
+
+Build with `make rsgen` (FreeType and Fontconfig development libraries required). From the project directory run `./rsgen output_directory count seed [utf8_text_file]`. The output directory must be new. Edit `fonts.exclude` to exclude exact font family names. Outputs are native-size RGBA PAM images, `labels.tsv` and `fonts.tsv`. Supports SD/HD VobSub and PGS-style rendering, one to three lines, multilingual text, genuine/synthetic italics and isolated music notes. Keep generated data local.
