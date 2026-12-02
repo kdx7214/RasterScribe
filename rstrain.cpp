@@ -1,4 +1,5 @@
 #include "rsglyph.h"
+#include "rsnormalize.h"
 #include <torch/torch.h>
 #include <filesystem>
 #include <memory>
@@ -61,7 +62,7 @@ int main(int argc,char**argv){
         if(epochs<1||batch<1||limit<0||autosave<1)throw std::runtime_error("Invalid training settings");
         auto labels=rs::read_labels(dir);
         std::map<unsigned,int64_t> classes;
-        for(auto &g:labels)classes.emplace(g.codepoint,0);
+        for(auto &g:labels)classes.emplace(rs::normalize_codepoint(g.codepoint),0);
         int64_t k=0;for(auto &c:classes)c.second=k++;
         std::map<std::string,bool> validation;
         std::vector<std::string> names;
@@ -162,7 +163,7 @@ int main(int argc,char**argv){
             model->eval();torch::NoGradGuard guard;
             int64_t correct=0,italics=0;
             std::ofstream failures(run/("failures_"+std::to_string(epoch+1)+".tsv"));
-            failures<<"image\tindex\texpected\tpredicted\titalic_expected\titalic_predicted\n";
+            failures<<"image\tindex\texpected_original\texpected_normalized\tpredicted\titalic_expected\titalic_predicted\n";
             std::vector<unsigned> codes;for(auto &p:classes)codes.push_back(p.first);
             for(size_t i=0;i<val.size();i+=batch){
                 auto end=std::min(i+size_t(batch),val.size());
@@ -171,8 +172,9 @@ int main(int argc,char**argv){
                 auto pc=out.first.argmax(1),pi=out.second.argmax(1);
                 for(size_t j=i;j<end;++j){
                     auto &g=labels[val[j]];auto pred=codes[pc[j-i].item<int64_t>()];auto ital=pi[j-i].item<int64_t>();
-                    correct+=pred==g.codepoint;italics+=ital==g.italic;
-                    if(pred!=g.codepoint||ital!=g.italic)failures<<g.image<<'\t'<<g.index<<'\t'<<g.codepoint<<'\t'<<pred<<'\t'<<g.italic<<'\t'<<ital<<'\n';
+                    auto expected=rs::normalize_codepoint(g.codepoint);
+                    correct+=pred==expected;italics+=ital==g.italic;
+                    if(pred!=expected||ital!=g.italic)failures<<g.image<<'\t'<<g.index<<'\t'<<g.codepoint<<'\t'<<expected<<'\t'<<pred<<'\t'<<g.italic<<'\t'<<ital<<'\n';
                 }
             }
             failures.close();if(!failures)throw std::runtime_error("Failure report write failed");
