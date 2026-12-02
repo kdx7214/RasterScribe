@@ -16,6 +16,9 @@ TORCH_LIBS = -L$(LIBTORCH_DIR)/lib -Wl,-rpath,$(LIBTORCH_DIR)/lib -ltorch -ltorc
 rstorch_test: rstorch_test.cpp
 	$(CXX) $(CPPFLAGS) $(TORCH_CFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(TORCH_LIBS) $(LDLIBS)
 
+rsglyph_test: rsglyph_test.cpp rsglyph.h
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
+
 .PHONY: clean
 clean:
-	$(RM) rsdecode rsgen rstorch_test
+	$(RM) rsdecode rsgen rstorch_test rsglyph_test
