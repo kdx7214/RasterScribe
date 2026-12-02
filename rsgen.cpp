@@ -1,3 +1,4 @@
+#include "rsglyph.h"
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_SYNTHESIS_H
@@ -325,6 +326,28 @@ int main(int argc, char **argv) {
             }
         }
         std::string name="sample_"+std::to_string(made+1)+".pam";
+        std::vector<rs::GlyphLabel> checked;
+        for(size_t li=0;li<lines.size();++li){
+            for(size_t j=lines[li].first;j<lines[li].last;++j){
+                const auto& g=glyphs[j];
+                if(text[g.text_index]==U' ')continue;
+                if(g.w<=0||g.h<=0){ok=false;break;}
+                checked.push_back({name,unsigned(g.text_index),unsigned(text[g.text_index]),
+                    unsigned(mask[g.text_index]=='1'),unsigned(li),g.x+pad,g.y+pad,g.w,g.h});
+            }
+            if(!ok)break;
+        }
+        if(!ok||checked.empty())continue;
+        rs::Image rendered{w,h,std::move(rgba)};
+        const auto bounds=rs::line_bounds(checked);
+        for(const auto& g:checked){
+            const auto p=rs::line_glyph_input(rendered,g,bounds.at({g.image,g.line}));
+            if(std::none_of(p.begin(),p.end(),[](uint8_t v){return v!=0;})){
+                ok=false;break;
+            }
+        }
+        if(!ok)continue;
+        rgba=std::move(rendered.rgba);
         std::ofstream out(dir+"/"+name,std::ios::binary);
         out<<"P7\nWIDTH "<<w<<"\nHEIGHT "<<h<<"\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n";
         out.write(reinterpret_cast<const char*>(rgba.data()),rgba.size());
