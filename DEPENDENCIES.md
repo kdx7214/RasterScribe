@@ -15,9 +15,7 @@ No CMake or Python. pkg-config is used by the current Makefile (1.8.1 tested). M
 
 | Library | Purpose | Scope |
 |---|---|---|
-| FreeType | Glyph rasterization | Training |
 | HarfBuzz | Font shaping | Training |
-| Fontconfig | Linux font discovery | Training |
 | DirectWrite | Windows font discovery | Training |
 | Core Text | Possible macOS font discovery | Training |
 | LibTorch | Neural network training, possibly inference | Training; runtime TBD |
@@ -41,3 +39,16 @@ FFmpeg 6.1.1 libraries listed above are tested with the C++ decoder on Ubuntu 24
 Ubuntu development packages: `sudo apt install g++ make pkg-config libavformat-dev libavcodec-dev libavutil-dev`. This package command is guidance, not a newly tested installation. The existing Makefile links through pkg-config. No separate image library is needed for PAM export.
 
 The local FFmpeg build is GPL-enabled. FFmpeg licensing depends on configuration; for public binary distribution prefer an LGPL-compatible build and review all applicable linking and redistribution obligations. RasterScribe source remains 0BSD. Windows builds and distribution licensing have not yet been validated.
+
+## Selected synthetic generator dependencies
+
+| Library | Purpose | Scope | Reported pkg-config version | License |
+|---|---|---|---|---|
+| FreeType | Glyph rasterization | Training only | 26.1.20 | FreeType License or GPLv2 |
+| Fontconfig | Linux font discovery | Training only | 2.15.0 | Permissive Fontconfig license |
+
+Ubuntu installation: `sudo apt install libfreetype-dev libfontconfig1-dev`.
+
+Verification: `pkg-config --modversion freetype2 fontconfig`.
+
+Both packages are installed and detected as of 2026-12-02. The FreeType value is the reported pkg-config version, not necessarily the upstream release number. Generator compilation and minimum supported versions are not yet established. These dependencies will not be required by the decoder or ordinary OCR inference. HarfBuzz remains a candidate; Windows font discovery is deferred.
