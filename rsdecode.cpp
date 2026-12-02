@@ -13,18 +13,30 @@ extern "C" {
 int main(int argc, char **argv) {
     int track = 0;
     const char *input = nullptr;
-    if (argc == 2) input = argv[1];
-    else if (argc == 4 && std::strcmp(argv[1], "--track") == 0) {
-        char *end = nullptr;
-        errno = 0;
-        long n = std::strtol(argv[2], &end, 10);
-        if (!errno && *argv[2] && !*end && n > 0 && n <= INT_MAX) {
-            track = int(n);
-            input = argv[3];
-        }
+    const char *analyzeduration = nullptr;
+    const char *probesize = nullptr;
+    for (int i = 1; i < argc; ++i) {
+        const char *arg = argv[i];
+        if (!std::strcmp(arg, "--track") || !std::strcmp(arg, "--analyzeduration") ||
+            !std::strcmp(arg, "--probesize")) {
+            if (++i >= argc) { input = nullptr; break; }
+            char *end = nullptr;
+            errno = 0;
+            long long n = std::strtoll(argv[i], &end, 10);
+            if (errno || !*argv[i] || *end || n < 0 ||
+                (!std::strcmp(arg, "--track") && (n == 0 || n > INT_MAX)) ||
+                (!std::strcmp(arg, "--probesize") && n < 32)) {
+                std::fprintf(stderr, "Invalid value for %s\n", arg);
+                return 1;
+            }
+            if (!std::strcmp(arg, "--track")) track = int(n);
+            else if (!std::strcmp(arg, "--analyzeduration")) analyzeduration = argv[i];
+            else probesize = argv[i];
+        } else if (!input && arg[0] != '-') input = arg;
+        else { input = nullptr; break; }
     }
     if (!input) {
-        std::fprintf(stderr, "Usage: rsdecode [--track N] input.mkv|input.idx|input.sup\n");
+        std::fprintf(stderr, "Usage: rsdecode [--track N] [--analyzeduration us] [--probesize bytes] input\n");
         return 1;
     }
     AVFormatContext *format = nullptr;
@@ -35,7 +47,11 @@ int main(int argc, char **argv) {
     unsigned packets = 0, events = 0, errors = 0;
     const AVCodec *codec = nullptr;
     std::vector<int> tracks;
-    int ret = avformat_open_input(&format, input, nullptr, nullptr);
+    AVDictionary *options = nullptr;
+    if (analyzeduration) av_dict_set(&options, "analyzeduration", analyzeduration, 0);
+    if (probesize) av_dict_set(&options, "probesize", probesize, 0);
+    int ret = avformat_open_input(&format, input, nullptr, &options);
+    av_dict_free(&options);
     if (ret < 0) goto cleanup;
     ret = avformat_find_stream_info(format, nullptr);
     if (ret < 0) goto cleanup;
