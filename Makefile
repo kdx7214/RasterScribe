@@ -22,7 +22,10 @@ rsglyph_test: rsglyph_test.cpp rsglyph.h
 rstrain_smoke: rstrain_smoke.cpp rsglyph.h
 	$(CXX) $(CPPFLAGS) $(TORCH_CFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(TORCH_LIBS) $(LDLIBS)
 
-rstrain: rstrain.cpp rsglyph.h
+rsdiag: rsdiag.cpp
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
+
+rstrain: rstrain.cpp rsglyph.h rsnormalize.h
 	$(CXX) $(CPPFLAGS) $(TORCH_CFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(TORCH_LIBS) $(LDLIBS)
 
 .PHONY: clean
