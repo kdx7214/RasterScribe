@@ -41,7 +41,7 @@ Keep synthetic training, verified real training and held-out real validation sep
 
 0. Documentation and local environment.
 1. Decode real VobSub and PGS images and inspect rasterization. **Initial milestone complete (2026-12-02).**
-2. Generate minimal synthetic labeled examples.
+2. Generate minimal synthetic labeled examples. **Initial milestone complete (2026-12-02).**
 3. Train a minimal model.
 4. Convert a real track to valid SRT, including mixed italics.
 5. Import human corrections.
@@ -53,7 +53,7 @@ Functional success is a complete track conversion; learning success is measurabl
 
 ## Open implementation decisions
 
-FFmpeg libraries are adopted for decoding. FreeType/HarfBuzz rendering and LibTorch training remain candidates. Choose dependencies after checking suitability, licensing and Make-based builds. Model architecture, inference runtime/export without Python, Windows toolchain, exact alphabet and correction interchange remain open. Subtitle Edit integration beyond manual review is deferred. Maintain DEPENDENCIES.md as dependencies are adopted.
+FFmpeg libraries are adopted for decoding. FreeType and Fontconfig are adopted for synthetic generation. HarfBuzz and LibTorch remain candidates. Choose dependencies after checking suitability, licensing and Make-based builds. Model architecture, inference runtime/export without Python, Windows toolchain, exact alphabet and correction interchange remain open. Subtitle Edit integration beyond manual review is deferred. Maintain DEPENDENCIES.md as dependencies are adopted.
 
 ## Decoder implementation
 
@@ -62,3 +62,13 @@ Use one FFmpeg library decoding path for standalone files and containers, withou
 Expose FFmpeg `--analyzeduration` (microseconds) and `--probesize` (bytes), retaining library defaults when omitted. Report progress on stderr from container timestamps, approximately once per second while reading packets; no monitoring thread.
 
 Use integer microsecond timestamps, VobSub embedded display offsets and PGS subsequent presentation/clear events. Report unresolved timing rather than inventing it. Optional PAM export preserves native rectangle geometry and RGBA colors/alpha, with a TSV manifest; original palette indices are not separately exported. Multiple rectangles are supported in code but not specifically validated. No exhaustive independent pixel comparison is planned; practical validation will come from generated SRT and targeted investigation if problems appear.
+
+## Synthetic generator implementation
+
+`rsgen` uses FreeType and Fontconfig, with exact family exclusions in `fonts.exclude` (required in working directory). Metadata and glyph coverage checks are supplemented by this editable list, not a font verification subsystem. Standard Symbols PS is excluded after observed incorrect Latin mappings. No font license checks are performed by the generator.
+
+Generate seeded UTF-32 text and UTF-8 labels, with random ASCII, multilingual characters, invented syllables, optional external UTF-8 corpus lines and dedicated music-note cases. Corpus lines are loaded into memory; unsupported or over-80-code-point lines are skipped. No automatic correction. Music notes may appear alone or on separate lines. One to three lines, variable alignment and spacing, per-code-point italic masks (including newline positions), genuine matched italic faces or synthetic slant, and random emboldening as visual variation. TSV text escapes newline as literal backslash-n. The manifest columns are image, font_id, pixel_size, text, italic_mask, italic_font_id (-1 if no genuine italic face), emboldened, text_source, lines, alignment, profile. Font IDs refer to the local fonts.tsv inventory. Reproducibility assumes the same fonts and rendering environment.
+
+Profiles: SD VobSub 18–32 px, outline 1–2 px, 720x480 limit; HD VobSub and PGS 36–72 px, outline 2–5 px, 1920x1080 limit. VobSub uses at most four RGBA colors; PGS uses quantized grayscale/alpha (at most 256 combinations). Native cropped PAM output, no rescaling. Initial profile selection is uniform; music selection 10%; remaining text categories equally selected when available. Rejections affect realized proportions. Line-count targets 40/45/15 before splitting constraints. These are experimental settings, not measured optimal distributions.
+
+Local generation and visual spot checks succeeded through synthetic_06. Exhaustive label verification, PAL/UHD profiles, more realistic corpus balance, advanced shaping, bitmap fonts and Windows font discovery remain deferred. Improve generator based on observed recognition failures. Public corpora are optional local inputs; official training must consider rights. Next milestone: minimal neural recognizer, architecture and C++ training/inference dependency selection.
