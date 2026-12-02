@@ -105,11 +105,15 @@ int main(int argc,char**argv){
                 if(!manifest||!metadata)throw std::runtime_error("Cannot write review metadata");
             }
             for(int arg=review?5:4;arg<argc;++arg){
-                std::ofstream initial;
+                std::ofstream initial, glyphIndex, glyphPixels;
+                unsigned glyphNumber=0, lineNumber=0;
                 std::string id=std::to_string(arg-4);
                 if(review){
                     initial.open(queue/(id+".ocr.txt"),std::ios::binary);
-                    if(!initial)throw std::runtime_error("Cannot create OCR text");
+                    glyphIndex.open(queue/(id+".glyphs.tsv"));
+                    glyphPixels.open(queue/(id+".glyphs.bin"),std::ios::binary);
+                    if(!initial||!glyphIndex||!glyphPixels)throw std::runtime_error("Cannot create review files");
+                    glyphIndex<<"index\tline\tx\ty\tw\th\tcodepoint\titalic\tspace_before\n";
                 }
                 std::ostream& output=review?static_cast<std::ostream&>(initial):std::cout;
                 auto im=rs::read_pam(argv[arg]);
@@ -191,7 +195,12 @@ int main(int argc,char**argv){
                         int prev=-1;
                         for(size_t i=0;i<glyphs.size();++i){
                             auto& g=glyphs[i];
-                            if(prev>=0&&g.x-prev>=threshold)output<<' ';
+                            bool space=prev>=0&&g.x-prev>=threshold;
+                            if(space)output<<' ';
+                            if(review){
+                                glyphIndex<<glyphNumber++<<'\t'<<lineNumber<<'\t'<<g.x<<'\t'<<g.y<<'\t'<<g.w<<'\t'<<g.h<<'\t'<<codes.at(pc[i].item<int64_t>())<<'\t'<<pi[i].item<int64_t>()<<'\t'<<space<<'\n';
+                                glyphPixels.write(reinterpret_cast<const char*>(pixels.data()+i*48*48),48*48);
+                            }
                             bool next=pi[i].item<int64_t>()!=0;
                             if(next!=italic){output<<(next?"<i>":"</i>");italic=next;}
                             output<<utf8.to_bytes(char32_t(codes.at(pc[i].item<int64_t>())));
@@ -199,12 +208,13 @@ int main(int argc,char**argv){
                         }
                         if(italic)output<<"</i>";
                         output<<'\n';
+                        ++lineNumber;
                     }
                     top=bottom;
                 }
                 if(review){
-                    initial.close();
-                    if(!initial)throw std::runtime_error("Cannot save OCR text");
+                    initial.close();glyphIndex.close();glyphPixels.close();
+                    if(!initial||!glyphIndex||!glyphPixels)throw std::runtime_error("Cannot save review files");
                     auto path=fs::absolute(argv[arg]).string();
                     if(path.find_first_of("\t\r\n")!=std::string::npos)throw std::runtime_error("Unsupported image path");
                     manifest<<id<<'\t'<<path<<'\n';
