@@ -34,6 +34,9 @@ rstrain: rstrain.cpp rsglyph.h rsnormalize.h rsnet.h
 rsrecognize: rsrecognize.cpp rsnet.h rsglyph.h rsnormalize.h
 	$(CXX) $(CPPFLAGS) $(TORCH_CFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(TORCH_LIBS) $(LDLIBS)
 
+rsreview: rsreview.cpp rsglyph.h
+	$(CXX) $(CPPFLAGS) $(shell pkg-config --cflags Qt6Widgets) $(CXXFLAGS) -fPIC $(LDFLAGS) -o $@ $< $(shell pkg-config --libs Qt6Widgets) $(LDLIBS)
+
 .PHONY: clean
 clean:
-	$(RM) rsdecode rsgen rstorch_test rsglyph_test rstrain_smoke rstrain rsdiag rsrecognize rsfontdiag
+	$(RM) rsdecode rsgen rstorch_test rsglyph_test rstrain_smoke rstrain rsdiag rsrecognize rsfontdiag rsreview
