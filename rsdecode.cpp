@@ -38,6 +38,8 @@ static bool export_rect(const std::string &path, const AVSubtitleRect *r) {
 
 int main(int argc, char **argv) {
     int track = 0;
+    unsigned max_cues = 0;
+    bool limited = false;
     const char *input = nullptr;
     const char *export_dir = nullptr;
     const char *analyzeduration = nullptr;
@@ -48,25 +50,27 @@ int main(int argc, char **argv) {
             if (++i >= argc) { input = nullptr; break; }
             export_dir = argv[i];
         } else if (!std::strcmp(arg, "--track") || !std::strcmp(arg, "--analyzeduration") ||
-            !std::strcmp(arg, "--probesize")) {
+            !std::strcmp(arg, "--probesize") || !std::strcmp(arg, "--max-cues")) {
             if (++i >= argc) { input = nullptr; break; }
             char *end = nullptr;
             errno = 0;
             long long n = std::strtoll(argv[i], &end, 10);
             if (errno || !*argv[i] || *end || n < 0 ||
                 (!std::strcmp(arg, "--track") && (n == 0 || n > INT_MAX)) ||
+                (!std::strcmp(arg, "--max-cues") && (n == 0 || n > UINT_MAX)) ||
                 (!std::strcmp(arg, "--probesize") && n < 32)) {
                 std::fprintf(stderr, "Invalid value for %s\n", arg);
                 return 1;
             }
             if (!std::strcmp(arg, "--track")) track = int(n);
             else if (!std::strcmp(arg, "--analyzeduration")) analyzeduration = argv[i];
+            else if (!std::strcmp(arg, "--max-cues")) max_cues = unsigned(n);
             else probesize = argv[i];
         } else if (!input && arg[0] != '-') input = arg;
         else { input = nullptr; break; }
     }
     if (!input) {
-        std::fprintf(stderr, "Usage: rsdecode [--track N] [--analyzeduration us] [--probesize bytes] [--export directory] input\n");
+        std::fprintf(stderr, "Usage: rsdecode [--track N] [--analyzeduration us] [--probesize bytes] [--export directory] [--max-cues N] input\n");
         return 1;
     }
     AVFormatContext *format = nullptr;
@@ -194,7 +198,7 @@ int main(int argc, char **argv) {
                         finish_cue(pending, pending_start, start);
                         pending = 0;
                     }
-                    if (sub.num_rects) {
+                    if (sub.num_rects && (!max_cues || cues < max_cues)) {
                         ++cues;
                         if (manifest) {
                             for (unsigned i = 0; i < sub.num_rects; ++i) {
@@ -254,6 +258,10 @@ int main(int argc, char **argv) {
             std::fprintf(stderr, "Events: %u | Errors: %u\n", events, errors);
         }
         av_packet_unref(packet);
+        if (max_cues && cues >= max_cues && !pending) {
+            limited = true;
+            break;
+        }
     }
     if (pending) {
         ++timing_errors;
@@ -265,7 +273,8 @@ int main(int argc, char **argv) {
     }
     std::printf("Cues=%u timing_errors=%u export_errors=%u\n", cues, timing_errors, export_errors);
     std::printf("Packets=%u events=%u decode_errors=%u\n", packets, events, errors);
-    if (ret == AVERROR_EOF) { status = (errors || timing_errors || export_errors) ? 1 : 0; ret = 0; }
+    if (limited) std::printf("Stopped at requested cue limit.\n");
+    if (limited || ret == AVERROR_EOF) { status = (errors || timing_errors || export_errors) ? 1 : 0; ret = 0; }
 cleanup:
     if (manifest) std::fclose(manifest);
     if (decoding) std::fprintf(stderr, "Decoding ended: %u events, %u errors.\n", events, errors);
