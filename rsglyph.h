@@ -3,6 +3,8 @@
 #include <array>
 #include <cstdint>
 #include <fstream>
+#include <map>
+#include <cmath>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -79,6 +81,37 @@ inline std::array<uint8_t,input_size*input_size> glyph_input(const Image &im,con
         unsigned luminance=(77u*p[0]+150u*p[1]+29u*p[2])/256;
         result[(j+(input_size-dh)/2)*input_size+i+(input_size-dw)/2]=
             p[3] && luminance>=64?255:0;
+    }
+    return result;
+}
+struct LineBounds {int top,bottom,max_width;};
+using Lines=std::map<std::pair<std::string,unsigned>,LineBounds>;
+inline Lines line_bounds(const std::vector<GlyphLabel>& labels) {
+    Lines lines;
+    for(const auto& g:labels) {
+        auto p=lines.emplace(std::make_pair(g.image,g.line),LineBounds{g.y,g.y+g.h,g.w});
+        auto& b=p.first->second;
+        b.top=std::min(b.top,g.y);b.bottom=std::max(b.bottom,g.y+g.h);
+        b.max_width=std::max(b.max_width,g.w);
+    }
+    return lines;
+}
+inline std::array<uint8_t,input_size*input_size> line_glyph_input(
+        const Image& im,const GlyphLabel& g,const LineBounds& b) {
+    if(g.x<0||g.y<0||g.w<=0||g.h<=0||g.x>=im.w||g.y>=im.h||
+       g.w>im.w-g.x||g.h>im.h-g.y||b.top>g.y||b.bottom<g.y+g.h)
+        throw std::runtime_error("Invalid line geometry: "+g.image);
+    const double scale=44.0/std::max(b.bottom-b.top,b.max_width);
+    const double left=(48-g.w*scale)/2;
+    const double top=(48-(b.bottom-b.top)*scale)/2+(g.y-b.top)*scale;
+    std::array<uint8_t,input_size*input_size> result{};
+    for(int j=0;j<48;++j)for(int i=0;i<48;++i){
+        int x=int(std::floor((i+0.5-left)/scale));
+        int y=int(std::floor((j+0.5-top)/scale));
+        if(x<0||y<0||x>=g.w||y>=g.h)continue;
+        const auto* p=&im.rgba[(size_t(g.y+y)*im.w+g.x+x)*4];
+        unsigned luminance=(77u*p[0]+150u*p[1]+29u*p[2])/256;
+        result[j*48+i]=p[3]&&luminance>=64?255:0;
     }
     return result;
 }
