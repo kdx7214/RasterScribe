@@ -31,7 +31,7 @@ int main(int argc,char** argv){
     tabs->addTab(visual,"Visual");tabs->addTab(markup,"HTML italic tags");
     auto* italic=new QPushButton("Italic (Ctrl+I)");
     panel->addWidget(italic);panel->addWidget(tabs,1);
-    auto* save=new QPushButton("Save & Next (Ctrl+S)");
+    auto* save=new QPushButton("Save (Ctrl+S)");
     auto* skip=new QPushButton("Skip");
     auto* actions=new QHBoxLayout;actions->addWidget(skip);actions->addWidget(save);panel->addLayout(actions);
     save->setEnabled(false);skip->setEnabled(false);
@@ -167,7 +167,8 @@ int main(int argc,char** argv){
     auto advance=[&](){
         for(int i=current+1;i<entries.size();++i)if(!verified(i)){select(i);return;}
         for(int i=0;i<current;++i)if(!verified(i)){select(i);return;}
-        status->setText(status->text()+" — End of queue");
+        if(current>=0&&verified(current))window.close();
+        else status->setText(status->text()+" — Unfinished entry remains");
     };
     auto saveCurrent=[&](){
         if(current<0)return;
