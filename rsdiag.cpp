@@ -1,3 +1,4 @@
+#include "rsnormalize.h"
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -42,19 +43,24 @@ int main(int argc,char **argv) {
         }
         if(labels.bad())throw std::runtime_error("Error reading labels.tsv");
         std::ifstream failures(run+"/failures_"+epoch+".tsv");
-        if(!std::getline(failures,line)||line!="image\tindex\texpected_original\texpected_normalized\tpredicted\titalic_expected\titalic_predicted")
-            throw std::runtime_error("Unsupported failure report; retrain with normalized-label trainer first");
+        if(!std::getline(failures,line)) throw std::runtime_error("Empty failure report");
+        const bool modern=line=="image\tindex\texpected_original\texpected_normalized\tpredicted\titalic_expected\titalic_predicted";
+        const bool legacy=line=="image\tindex\texpected\tpredicted\titalic_expected\titalic_predicted";
+        if(!modern&&!legacy)throw std::runtime_error("Unsupported failure report header");
         std::map<std::string,unsigned> pairs,fonts,sizes,styles;
         size_t total=0;
         while(std::getline(failures,line)){
-            auto f=fields(line);if(f.size()!=7)throw std::runtime_error("Malformed failure row");
+            auto f=fields(line);if(f.size()!=(modern?7:6))throw std::runtime_error("Malformed failure row");
             auto m=meta.find(f[0]);if(m==meta.end())throw std::runtime_error("Missing image metadata: "+f[0]);
             ++total;
-            if(f[3]!=f[4]){
-                std::string pair=cp(f[3])+" -> "+cp(f[4]);
+            const std::string expected=modern?f[3]:std::to_string(rs::normalize_codepoint(std::stoul(f[2])));
+            const std::string predicted=modern?f[4]:std::to_string(rs::normalize_codepoint(std::stoul(f[3])));
+            const std::string italic_expected=modern?f[5]:f[4];
+            if(expected!=predicted){
+                std::string pair=cp(expected)+" -> "+cp(predicted);
                 ++pairs[pair];++fonts["font_id="+m->second.font+" "+pair];
                 ++sizes["pixel_size="+m->second.size+" "+pair];
-                ++styles["italic="+f[5]+" emboldened="+m->second.bold+" "+pair];
+                ++styles["italic="+italic_expected+" emboldened="+m->second.bold+" "+pair];
             }
         }
         if(failures.bad())throw std::runtime_error("Error reading failure report");
