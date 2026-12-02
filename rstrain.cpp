@@ -32,13 +32,14 @@ struct NetImpl:torch::nn::Module {
 TORCH_MODULE(Net);
 // CPU trainer; deterministic epoch ordering and checkpoint at batch boundaries.
 int main(int argc,char**argv){
-    if(argc<3 || argc>8){std::cerr<<"Usage: rstrain dataset run_directory [epochs [batch_size [max_training_glyphs [seed [autosave_seconds]]]]]\n";return 1;}
+    if(argc<3 || argc>9){std::cerr<<"Usage: rstrain dataset run_directory [epochs [batch_size [max_training_glyphs [seed [autosave_seconds [glyph|line]]]]]]\n";return 1;}
     try{
         std::string dir=fs::absolute(argv[1]).lexically_normal().string();
         fs::path run=argv[2];fs::create_directories(run);
         int epochs=argc>3?std::stoi(argv[3]):10,batch=argc>4?std::stoi(argv[4]):32,limit=argc>5?std::stoi(argv[5]):0;
         unsigned seed=argc>6?std::stoul(argv[6]):42;
         int autosave=argc>7?std::stoi(argv[7]):300;
+        std::string mode=argc>8?argv[8]:"glyph";
         int epoch=0;size_t next=0;double total=0;size_t seen=0;
         std::string latest,previous,saved_dir;
         auto state=run/"training.state";
@@ -48,19 +49,22 @@ int main(int argc,char**argv){
             if(!(std::getline(f,saved_dir)&& f>>latest>>previous>>epochs>>batch>>limit) || saved_dir!=dir)
                 throw std::runtime_error("Invalid state or different dataset");
             // Older state files have no seed or interval; preserve their defaults.
-            seed=42;autosave=300;
+            seed=42;autosave=300;mode="glyph";
             std::string extra;
             std::getline(f,extra);
             std::istringstream settings(extra);
             if(settings>>seed){
                 if(!(settings>>autosave))throw std::runtime_error("Invalid saved settings");
+                mode="glyph";settings>>mode;
             }
         }else if(fs::exists(run/"final.pt"))
             throw std::runtime_error("Training already completed; choose a new run directory");
         else if(fs::exists(run/"config.txt") || fs::exists(run/"checkpoint_a.pt") || fs::exists(run/"checkpoint_b.pt"))
             throw std::runtime_error("Incomplete run without training.state; preserve files for recovery");
         if(epochs<1||batch<1||limit<0||autosave<1)throw std::runtime_error("Invalid training settings");
+        if(mode!="glyph"&&mode!="line")throw std::runtime_error("Invalid preprocessing mode");
         auto labels=rs::read_labels(dir);
+        auto lines=rs::line_bounds(labels);
         std::map<unsigned,int64_t> classes;
         for(auto &g:labels)classes.emplace(rs::normalize_codepoint(g.codepoint),0);
         int64_t k=0;for(auto &c:classes)c.second=k++;
@@ -78,7 +82,7 @@ int main(int argc,char**argv){
         for(size_t i=0;i<labels.size();++i){
             auto &g=labels[i];
             if(current!=g.image){im=rs::read_pam(dir+"/"+g.image);current=g.image;}
-            auto p=rs::glyph_input(im,g);
+            auto p=mode=="line"?rs::line_glyph_input(im,g,lines.at({g.image,g.line})):rs::glyph_input(im,g);
             if(std::none_of(p.begin(),p.end(),[](uint8_t v){return v!=0;}))throw std::runtime_error("Empty glyph: "+g.image);
             for(auto b:p)hash(b);
             for(auto b:g.image)hash(b);
@@ -98,6 +102,7 @@ int main(int argc,char**argv){
         auto config=run/"config.txt";
         std::ostringstream cfg;
         cfg<<dir<<'\n'<<fingerprint<<'\n'<<epochs<<' '<<batch<<' '<<limit<<"\narchitecture=cnn1 seed="<<seed<<" threads=4\n";
+        if(mode=="line")cfg<<"preprocessing=line-v1\n";
         for(auto &p:classes)cfg<<p.first<<' '<<p.second<<'\n';
         if(resume){
             std::ifstream f(config);std::ostringstream old;old<<f.rdbuf();
@@ -136,7 +141,7 @@ int main(int argc,char**argv){
             a.save_to((run/"checkpoint.tmp").string());
             fs::rename(run/"checkpoint.tmp",run/name);
             std::ofstream f(run/"state.tmp");
-            f<<dir<<'\n'<<name<<' '<<(latest.empty()?"-":latest)<<' '<<epochs<<' '<<batch<<' '<<limit<<' '<<seed<<' '<<autosave<<'\n';
+            f<<dir<<'\n'<<name<<' '<<(latest.empty()?"-":latest)<<' '<<epochs<<' '<<batch<<' '<<limit<<' '<<seed<<' '<<autosave<<' '<<mode<<'\n';
             f<<"completed_epochs="<<epoch<<" next_glyph="<<next<<" next_batch="<<next/size_t(batch)<<'\n';
             f.close();if(!f)throw std::runtime_error("State write failed");
             fs::rename(run/"state.tmp",state);previous=latest;latest=name;
@@ -145,7 +150,7 @@ int main(int argc,char**argv){
         if(!resume)save();
         auto last=std::chrono::steady_clock::now();
         std::cout<<"Training glyphs="<<train.size()<<" validation="<<val.size()<<" classes="<<classes.size()
-                 <<" starting epoch="<<epoch+1<<" next glyph="<<next<<std::endl;
+                 <<" preprocessing="<<mode<<" starting epoch="<<epoch+1<<" next glyph="<<next<<std::endl;
         for(;epoch<epochs&&!stopping;){
             auto order=train;std::mt19937 erng(seed+unsigned(epoch));std::shuffle(order.begin(),order.end(),erng);
             model->train();
