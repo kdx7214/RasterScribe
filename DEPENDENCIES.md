@@ -6,16 +6,15 @@ Update this file whenever a dependency is adopted, changed or removed. Record pu
 
 | Tool | Purpose | Minimum version | License |
 |---|---|---|---|
-| GNU Make | Handwritten Makefiles | TBD | GPL-3.0-or-later |
-| C++ compiler | Build recognition and training tools | TBD | Depends on compiler |
+| GNU Make | Handwritten Makefiles | 4.3 tested | GPL-3.0-or-later |
+| C++ compiler | Build recognition and training tools | GCC 13.3.0 tested (C++17) | Depends on compiler |
 
-No CMake or Python. Exact compiler versions and platform installation commands will be recorded after local verification.
+No CMake or Python. pkg-config is used by the current Makefile (1.8.1 tested). Minimum supported versions and Windows installation remain undetermined.
 
 ## Candidate libraries (not yet adopted)
 
 | Library | Purpose | Scope |
 |---|---|---|
-| FFmpeg (libavformat, libavcodec, libavutil) | VobSub and PGS decoding | Recognition and training |
 | FreeType | Glyph rasterization | Training |
 | HarfBuzz | Font shaping | Training |
 | Fontconfig | Linux font discovery | Training |
@@ -35,4 +34,10 @@ Reported installed versions, not minimum requirements or verified build compatib
 - FFmpeg 6.1.1 (GPL-enabled distribution build)
 - libavformat 60.16.100, libavcodec 60.31.102, libavutil 58.29.100 (detected by pkg-config)
 
-Investigate FFmpeg/ffprobe command-line extraction before adopting linked FFmpeg libraries. The executable would still be an external runtime dependency, but would avoid a compile/link dependency. Require faithful native bitmap geometry, transparency and timing; use linked libraries or another approach if CLI extraction cannot preserve the necessary information. No decoder dependency has yet been adopted.
+## Adopted decoder dependency
+
+FFmpeg 6.1.1 libraries listed above are tested with the C++ decoder on Ubuntu 24.04 x86-64. They are build and runtime dependencies for decoding (recognition and real-example preparation). The FFmpeg CLI is only an optional inspection utility; MKVToolNix is only an optional sample extraction utility.
+
+Ubuntu development packages: `sudo apt install g++ make pkg-config libavformat-dev libavcodec-dev libavutil-dev`. This package command is guidance, not a newly tested installation. The existing Makefile links through pkg-config. No separate image library is needed for PAM export.
+
+The local FFmpeg build is GPL-enabled. FFmpeg licensing depends on configuration; for public binary distribution prefer an LGPL-compatible build and review all applicable linking and redistribution obligations. RasterScribe source remains 0BSD. Windows builds and distribution licensing have not yet been validated.
