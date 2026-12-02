@@ -84,7 +84,7 @@ int main(int argc,char**argv){
                         int prev=-1;
                         for(size_t i=0;i<glyphs.size();++i){
                             auto& g=glyphs[i];
-                            if(prev>=0&&g.x-prev>=std::max(2,(bottom-top)/5))std::cout<<' ';
+                            if(prev>=0&&g.x-prev>=std::max(2,(2*(bottom-top)+4)/5))std::cout<<' ';
                             bool next=pi[i].item<int64_t>()!=0;
                             if(next!=italic){std::cout<<(next?"<i>":"</i>");italic=next;}
                             std::cout<<utf8.to_bytes(char32_t(codes.at(pc[i].item<int64_t>())));
