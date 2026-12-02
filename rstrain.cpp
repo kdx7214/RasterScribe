@@ -15,7 +15,7 @@ volatile std::sig_atomic_t stopping=0;
 void stop(int){stopping=1;}
 // CPU trainer; deterministic epoch ordering and checkpoint at batch boundaries.
 int main(int argc,char**argv){
-    if(argc<3 || argc>9){std::cerr<<"Usage: rstrain dataset run_directory [epochs [batch_size [max_training_glyphs [seed [autosave_seconds [glyph|line]]]]]]\n";return 1;}
+    if(argc<3 || (argc>9 && argc!=12) || (argc==12 && std::string(argv[9])!="--init")){std::cerr<<"Usage: rstrain dataset run_directory [epochs [batch_size [max_training_glyphs [seed [autosave_seconds [glyph|line]]]]]] [--init model.pt config.txt]\n";return 1;}
     try{
         std::string dir=fs::absolute(argv[1]).lexically_normal().string();
         fs::path run=argv[2];fs::create_directories(run);
@@ -27,6 +27,8 @@ int main(int argc,char**argv){
         std::string latest,previous,saved_dir;
         auto state=run/"training.state";
         bool resume=fs::exists(state);
+        bool initialize=argc==12;
+        if(initialize && (resume || !fs::is_empty(run)))throw std::runtime_error("Initialization requires an empty new run directory; resume without --init");
         if(resume){
             std::ifstream f(state);
             if(!(std::getline(f,saved_dir)&& f>>latest>>previous>>epochs>>batch>>limit) || saved_dir!=dir)
@@ -81,6 +83,48 @@ int main(int argc,char**argv){
         auto c=torch::tensor(cl),t=torch::tensor(it);
         torch::manual_seed(seed);torch::set_num_threads(4);
         Net model(classes.size());
+        if(initialize){
+            std::ifstream source(argv[11]);
+            std::string line;
+            for(int i=0;i<4;++i)if(!std::getline(source,line))throw std::runtime_error("Invalid source config");
+            if(line.find("architecture=cnn1 ")!=0)throw std::runtime_error("Unsupported source architecture");
+            std::string source_mode="glyph";
+            std::map<unsigned,int64_t> old_classes;
+            while(std::getline(source,line)){
+                if(line=="preprocessing=line-v1"){source_mode="line";continue;}
+                std::istringstream row(line);unsigned code;int64_t index;std::string extra;
+                if(!(row>>code>>index)||(row>>extra)||index<0||!old_classes.emplace(code,index).second)
+                    throw std::runtime_error("Invalid source vocabulary");
+            }
+            if(source_mode!=mode || old_classes.empty())throw std::runtime_error("Source preprocessing mismatch or empty vocabulary");
+            std::vector<bool> used(old_classes.size(),false);
+            for(auto &p:old_classes){
+                if(size_t(p.second)>=used.size()||used[p.second])throw std::runtime_error("Invalid source class index");
+                used[p.second]=true;
+            }
+            Net old(old_classes.size());
+            torch::load(old,std::string(argv[10]));
+            torch::NoGradGuard guard;
+            auto src=old->named_parameters();
+            for(auto &p:model->named_parameters()){
+                if(p.key()=="chars.weight"||p.key()=="chars.bias")continue;
+                p.value().copy_(src[p.key()]);
+            }
+            size_t copied=0;
+            for(auto &p:classes){
+                auto it=old_classes.find(p.first);
+                if(it==old_classes.end())continue;
+                model->chars->weight[p.second].copy_(old->chars->weight[it->second]);
+                model->chars->bias[p.second].copy_(old->chars->bias[it->second]);
+                ++copied;
+            }
+            if(!copied)throw std::runtime_error("No shared character classes");
+            std::ofstream provenance(run/"initialization.txt");
+            provenance<<fs::absolute(argv[10]).string()<<'\n'<<fs::absolute(argv[11]).string()<<'\n'
+                      <<"copied="<<copied<<" new="<<classes.size()-copied<<" dropped="<<old_classes.size()-copied<<" optimizer=new\n";
+            provenance.close();if(!provenance)throw std::runtime_error("Initialization record write failed");
+            std::cout<<"Initialized: copied="<<copied<<" new="<<classes.size()-copied<<" dropped="<<old_classes.size()-copied<<std::endl;
+        }
         auto opt=std::make_unique<torch::optim::Adam>(model->parameters(),torch::optim::AdamOptions(0.001));
         auto config=run/"config.txt";
         std::ostringstream cfg;
