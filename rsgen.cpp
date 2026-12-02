@@ -127,7 +127,7 @@ int main(int argc, char **argv) {
     }
     std::string dir=argv[1];
     std::ofstream labels(dir+"/labels.tsv"), inventory(dir+"/fonts.tsv");
-    labels<<"image\tfont_id\tpixel_size\ttext\titalic_mask\titalic_font_id\temboldened\ttext_source\n";
+    labels<<"image\tfont_id\tpixel_size\ttext\titalic_mask\titalic_font_id\temboldened\ttext_source\tlines\talignment\n";
     for (size_t i=0;i<usable.size();++i) inventory<<i<<'\t'<<usable[i].file<<'\t'<<usable[i].index<<'\n';
     for (size_t i=0;i<italics.size();++i) inventory<<usable.size()+i<<'\t'<<italics[i].file<<'\t'<<italics[i].index<<'\n';
     std::mt19937 rng(seed);
@@ -171,8 +171,25 @@ int main(int argc, char **argv) {
                 else text+=alphabet[pick(alphabet.size())];
             }
         }
+        unsigned wanted=pick(100);
+        wanted=wanted<40?1:wanted<85?2:3;
+        // Split at existing spaces where possible; otherwise split random text.
+        for (unsigned k=1;k<wanted;++k) {
+            size_t start=text.find_last_of(U'\n');
+            start=start==std::u32string::npos?0:start+1;
+            size_t remaining=text.size()-start;
+            if (remaining<4) break;
+            size_t target=start+remaining/(wanted-k+1);
+            size_t best=std::u32string::npos;
+            for(size_t j=start+1;j+1<text.size();++j)
+                if(text[j]==U' ' && (best==std::u32string::npos ||
+                    std::abs(long(j)-long(target))<std::abs(long(best)-long(target)))) best=j;
+            if(best!=std::u32string::npos) text[best]=U'\n';
+            else if(source!="corpus" && target>start && target<text.size()) text.insert(target,1,U'\n');
+            else break;
+        }
         bool covered=true;
-        for(char32_t c:text) if(!FT_Get_Char_Index(face,c)) covered=false;
+        for(char32_t c:text) if(c!=U'\n' && !FT_Get_Char_Index(face,c)) covered=false;
         if(!covered) {FT_Done_Face(face);continue;}
         unsigned len=text.size(), italic_start=pick(len), italic_end=italic_start+1+pick(len-italic_start);
         unsigned mode=pick(3);
@@ -194,7 +211,7 @@ int main(int argc, char **argv) {
                 if (italic) {
                     bool valid=FT_IS_SCALABLE(italic) && !FT_Select_Charmap(italic,FT_ENCODING_UNICODE)
                         && !FT_Set_Pixel_Sizes(italic,0,size);
-                    for (char32_t c:text) if (!FT_Get_Char_Index(italic,c)) valid=false;
+                    for (char32_t c:text) if (c!=U'\n' && !FT_Get_Char_Index(italic,c)) valid=false;
                     if (!valid) {FT_Done_Face(italic);italic=nullptr;}
                 }
             }
@@ -202,9 +219,17 @@ int main(int argc, char **argv) {
         if (!italic) italic_id=-1;
         bool heavy=pick(3)==0;
         std::vector<Glyph> glyphs;
+        struct Line {size_t first,last; int left,right,top,bottom;};
+        std::vector<Line> lines;
+        size_t first=0;
         int pen=0,left=0,right=0,top=0,bottom=0;
+        auto finish_line=[&](){
+            lines.push_back({first,glyphs.size(),left,std::max(right,pen),top,bottom});
+            first=glyphs.size();pen=left=right=top=bottom=0;
+        };
         bool ok=true;
         for (size_t i=0;i<text.size();++i) {
+            if(text[i]==U'\n') {finish_line();continue;}
             FT_Face active=(mask[i]=='1' && italic)?italic:face;
             if (FT_Load_Char(active,text[i],FT_LOAD_DEFAULT|FT_LOAD_NO_BITMAP)) {ok=false;break;}
             if (mask[i]=='1' && !italic) FT_GlyphSlot_Oblique(active->glyph);
@@ -223,10 +248,25 @@ int main(int argc, char **argv) {
             pen+=int(g->advance.x>>6);
             glyphs.push_back(std::move(v));
         }
+        finish_line();
         if (italic) FT_Done_Face(italic);
         FT_Done_Face(face);
         constexpr int pad=3;
-        int w=std::max(right,pen)-left+2*pad,h=bottom-top+2*pad;
+        int width=0;
+        for(const auto &l:lines) width=std::max(width,l.right-l.left);
+        unsigned align=pick(3);
+        int gap=3+pick(6), yoff=0;
+        for(const auto &l:lines) {
+            int spare=width-(l.right-l.left);
+            int xoff=align==0?0:align==1?spare/2:spare;
+            for(size_t j=l.first;j<l.last;++j) {
+                glyphs[j].x+=xoff-l.left;
+                glyphs[j].y+=yoff-l.top;
+            }
+            yoff+=l.bottom-l.top+gap;
+        }
+        int w=width+2*pad,h=yoff-gap+2*pad;
+        left=top=0;
         if (!ok || w>720 || h>480 || w<5 || h<5) continue;
         std::vector<uint8_t> coverage(size_t(w)*h,0), rgba(size_t(w)*h*4,0);
         for (const auto &g:glyphs) for(int y=0;y<g.h;++y) for(int x=0;x<g.w;++x) {
@@ -253,7 +293,12 @@ int main(int argc, char **argv) {
         out.write(reinterpret_cast<const char*>(rgba.data()),rgba.size());
         out.close();
         if(!out) {std::cerr<<"Image write failed\n";break;}
-        labels<<name<<'\t'<<id<<'\t'<<size<<'\t'<<utf8.to_bytes(text)<<'\t'<<mask<<'\t'<<(italic_id<0?-1:static_cast<int>(usable.size())+italic_id)<<'\t'<<heavy<<'\t'<<source<<'\n';
+        std::string encoded;
+        for(char32_t c:text) {
+            if(c==U'\n') encoded+="\\n";
+            else encoded+=utf8.to_bytes(c);
+        }
+        labels<<name<<'\t'<<id<<'\t'<<size<<'\t'<<encoded<<'\t'<<mask<<'\t'<<(italic_id<0?-1:static_cast<int>(usable.size())+italic_id)<<'\t'<<heavy<<'\t'<<source<<'\t'<<lines.size()<<'\t'<<(align==0?"left":align==1?"center":"right")<<'\n';
         ++made;
     }
     labels.close();inventory.close();
