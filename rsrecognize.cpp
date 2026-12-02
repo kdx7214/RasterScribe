@@ -155,11 +155,23 @@ int main(int argc,char**argv){
                                 std::cout<<'\t'<<pi[i].item<int64_t>()<<'\n';
                             }
                         }
+                        std::vector<int> positive;
+                        for(size_t i=1;i<glyphs.size();++i){
+                            int gap=glyphs[i].x-glyphs[i-1].x-glyphs[i-1].w;
+                            if(gap>0)positive.push_back(gap);
+                        }
+                        int threshold=std::max(2,(2*(bottom-top)+4)/5);
+                        if(positive.size()>=4){
+                            std::sort(positive.begin(),positive.end());
+                            double median=(double(positive[(positive.size()-1)/2])+positive[positive.size()/2])/2;
+                            threshold=int(std::ceil(std::max({2.0,2.5*median,0.18*(bottom-top)})));
+                        }
+                        if(gaps)std::cout<<"Spacing threshold="<<threshold<<'\n';
                         bool italic=false;
                         int prev=-1;
                         for(size_t i=0;i<glyphs.size();++i){
                             auto& g=glyphs[i];
-                            if(prev>=0&&g.x-prev>=std::max(2,(2*(bottom-top)+4)/5))std::cout<<' ';
+                            if(prev>=0&&g.x-prev>=threshold)std::cout<<' ';
                             bool next=pi[i].item<int64_t>()!=0;
                             if(next!=italic){std::cout<<(next?"<i>":"</i>");italic=next;}
                             std::cout<<utf8.to_bytes(char32_t(codes.at(pc[i].item<int64_t>())));
