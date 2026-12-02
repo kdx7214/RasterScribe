@@ -1,0 +1,56 @@
+# RasterScribe design
+
+## Principles
+
+- Simplicity wherever possible.
+- Pipeline first, optimization second.
+- Real-world results over theoretical performance.
+- No complexity without a demonstrated need.
+
+This is a single-person and AI project, not a large team. Use straightforward functions and structs, direct calls, handwritten GNU Makefiles, meaningful checkpoints on main, and focused local tests. Avoid speculative abstractions, elaborate branching, project management frameworks and mandatory CI. Preserve correctness, memory safety and reproducibility.
+
+## Requirements
+
+Recognize visible subtitle text verbatim from VobSub (IDX/SUB) and PGS (SUP), producing UTF-8 SRT with source timing, line breaks, spacing and italic spans, including partial words. Do not rewrite, correct, translate, reconstruct missing subtitles or use audio, dictionaries for autocorrection, or LLMs. No GUI. Preserve geometry without horizontal distortion. Support English, French, German, Spanish and Italian, including diacritics, punctuation and music notes; exact character inventory and CC608 compatibility policy remain open. Bitmap evidence cannot always distinguish whitespace types or original indentation; SRT has positioning limitations.
+
+Use C++ for recognition and training, GNU Make with handwritten Makefiles, never CMake or Python. Target Linux and Windows; macOS source portability is desirable but testing is not currently available. Keep runtime lightweight, CPU baseline with optional GPU acceleration. No network, telemetry or accounts required. Publish source, training tools and trained model for unrestricted use, under 0BSD where rights permit; do not distribute fonts, real subtitle samples or generated training images.
+
+## Full pipeline
+
+Recognition: IDX/SUB or SUP -> decode bitmap, palette, geometry and timestamps -> prepare images without losing visual evidence -> neural recognition of text, italics and spacing -> assemble cues -> UTF-8 SRT.
+
+Training: synthetic labeled examples and human-verified real examples -> train -> evaluate on independent held-out data -> model used by recognition -> select failures and uncertain examples -> human correction and targeted synthetic generation -> retrain.
+
+Both pipelines are first-class deliverables. Build a minimal working end-to-end system before optimizing individual stages. A small CNN is a candidate, not a fixed architecture. Multiple passes or models and track adaptation are options only if measurements justify them.
+
+## Bitmap and synthetic data
+
+Inspect representative real DVD and PGS images early. Preserve native resolution, variable dimensions, palette/alpha, geometry and pixel aspect ratio. DVD subpictures have four pixel indices; simulate native low-resolution rendering, hinting, hard edges, limited antialiasing, quantization, downsampling, pixel alignment, outlines and genuine or synthetic italic slant. Consider bitmap fonts. PGS should retain its available detail.
+
+Discover local fonts dynamically (Fontconfig, DirectWrite, optional Core Text or explicit directories); no hardcoded font names or online license checks. Check glyph coverage and technical metadata. Include serif/sans, varied weights and regular/italic faces. Users are responsible for font usage rights; official training must use appropriately authorized inputs.
+
+Generate reproducible examples on demand with seeds and numeric font IDs. Include natural language, invented names, pronounceable nonsense, random sequences, confusables, technical strings, diacritics and music notes. Randomize italic spans independently, including partial words and across lines. Exact ground truth is essential. Represent recognized text with per-character italic state; geometry and confidence may be retained internally.
+
+## Real-world learning and validation
+
+Use the developer's real subtitle library to inspect rasterization and select examples for review. Import verified corrections, potentially via Subtitle Edit and stable source-cue correspondence. Preserve exact visible text and formatting even when spelling is wrong. Never treat unverified predictions as ground truth. Sample uncertain cases, model disagreements, unfamiliar glyphs and random high-confidence predictions. Use failures to improve both real training data and synthetic generation.
+
+Keep synthetic training, verified real training and held-out real validation separate. Split real validation by title/track to avoid leakage; hold out fonts for synthetic evaluation. Measure character errors, italic accuracy and boundaries, whitespace, complete cue accuracy and confidently wrong predictions. Report DVD and PGS separately. Benchmark against existing bitmap OCR engines (e.g. Subtitle Edit engines), not ASR. Speed is secondary to accuracy.
+
+## Milestones
+
+0. Documentation and local environment.
+1. Decode real VobSub and PGS images and inspect rasterization.
+2. Generate minimal synthetic labeled examples.
+3. Train a minimal model.
+4. Convert a real track to valid SRT, including mixed italics.
+5. Import human corrections.
+6. Retrain and demonstrate improvement on unseen real subtitles.
+7. Benchmark against existing OCR engines.
+8. Improve accuracy and prepare public distribution.
+
+Functional success is a complete track conversion; learning success is measurable improvement on unseen real data; competitive success is matching or exceeding existing OCR in text and italic accuracy. Competitive success is a goal, not a guarantee.
+
+## Open implementation decisions
+
+FFmpeg decoding, FreeType/HarfBuzz rendering and LibTorch training are candidates. Choose dependencies after checking suitability, licensing and Make-based builds. Model architecture, inference runtime/export without Python, Windows toolchain, exact alphabet and correction interchange remain open. Subtitle Edit integration beyond manual review is deferred. Maintain DEPENDENCIES.md as dependencies are adopted.
