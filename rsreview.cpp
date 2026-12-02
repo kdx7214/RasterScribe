@@ -9,13 +9,22 @@ int main(int argc,char** argv){
     auto* open=new QPushButton("Open subtitle image...");
     auto* image=new QLabel;
     image->setAlignment(Qt::AlignCenter);
-    auto* scroll=new QScrollArea;
+    struct PreviewScroll:QScrollArea{
+        std::function<void()> resized;
+        void resizeEvent(QResizeEvent* e) override{
+            QScrollArea::resizeEvent(e);
+            if(resized)resized();
+        }
+    };
+    auto* scroll=new PreviewScroll;
     scroll->setWidget(image);
     scroll->setWidgetResizable(true);
     auto* zoom=new QSpinBox;
     zoom->setRange(25,800);zoom->setValue(200);zoom->setSuffix("%");
+    auto* fit=new QCheckBox("Fit to window");
+    fit->setChecked(true);zoom->setEnabled(false);
     auto* controls=new QHBoxLayout;
-    controls->addWidget(open);controls->addWidget(new QLabel("Zoom:"));controls->addWidget(zoom);
+    controls->addWidget(open);controls->addWidget(new QLabel("Zoom:"));controls->addWidget(zoom);controls->addWidget(fit);
     controls->addStretch();
     layout->addLayout(controls);
     auto* split=new QSplitter;
@@ -41,9 +50,27 @@ int main(int argc,char** argv){
     layout->addWidget(status);
     QImage original;
     auto refresh=[&](){
-        if(!original.isNull())image->setPixmap(QPixmap::fromImage(original.scaled(
-            original.size()* (zoom->value()/100.0),Qt::KeepAspectRatio,Qt::FastTransformation)));
+        if(original.isNull())return;
+        QSize target=original.size()*(zoom->value()/100.0);
+        if(fit->isChecked()){
+            target=scroll->viewport()->size();
+            target.setWidth(qMax(1,target.width()-2));
+            target.setHeight(qMax(1,target.height()-2));
+        }
+        auto scaled=original.scaled(target,Qt::KeepAspectRatio,Qt::FastTransformation);
+        image->setPixmap(QPixmap::fromImage(scaled));
+        image->setMinimumSize(fit->isChecked()?QSize(0,0):scaled.size());
     };
+    image->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Ignored);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->resized=[&](){if(fit->isChecked())refresh();};
+    QObject::connect(fit,&QCheckBox::toggled,&window,[&](bool enabled){
+        zoom->setEnabled(!enabled);
+        scroll->setHorizontalScrollBarPolicy(enabled?Qt::ScrollBarAlwaysOff:Qt::ScrollBarAsNeeded);
+        scroll->setVerticalScrollBarPolicy(enabled?Qt::ScrollBarAlwaysOff:Qt::ScrollBarAsNeeded);
+        refresh();
+    });
     image->setStyleSheet("background-color: #404040;");
     QObject::connect(zoom,qOverload<int>(&QSpinBox::valueChanged),&window,[&](int){refresh();});
     auto load=[&](const QString& path){
@@ -193,5 +220,7 @@ int main(int argc,char** argv){
     }
     window.canClose=discard;
     window.resize(1050,650);window.show();
-    return app.exec();
+    int result=app.exec();
+    scroll->resized={};
+    return result;
 }
