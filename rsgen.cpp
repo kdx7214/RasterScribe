@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 #include <tuple>
+#include <set>
 
 struct Font { std::string file; int index; std::string family; int weight, width, slant; };
 struct Glyph { int x, y, w, h; std::vector<unsigned char> pixels; };
@@ -31,6 +32,19 @@ int main(int argc, char **argv) {
             !n || n > 1000000 || s > UINT32_MAX) return 1;
         count = unsigned(n); seed = unsigned(s);
     } catch (...) { return 1; }
+    std::set<std::string> excluded;
+    std::ifstream config("fonts.exclude");
+    if (!config) {
+        std::cerr<<"Cannot open fonts.exclude (run from project directory)\n";
+        return 1;
+    }
+    std::string line;
+    while (std::getline(config,line)) {
+        auto first=line.find_first_not_of(" \t\r");
+        if (first==std::string::npos || line[first]=='#') continue;
+        excluded.insert(line.substr(first,line.find_last_not_of(" \t\r")-first+1));
+    }
+    if (config.bad()) return 1;
     FT_Library ft;
     if (FT_Init_FreeType(&ft)) return 1;
     if (!FcInit()) { FT_Done_FreeType(ft); return 1; }
@@ -51,6 +65,7 @@ int main(int argc, char **argv) {
             FcLangSetHasLang(langs,reinterpret_cast<const FcChar8*>("en"))==FcLangDifferentLang) continue;
         FcChar8 *family;
         if (FcPatternGetString(set->fonts[i],FC_FAMILY,0,&family)!=FcResultMatch) continue;
+        if (excluded.count(reinterpret_cast<char*>(family))) continue;
         int weight=FC_WEIGHT_REGULAR,width=FC_WIDTH_NORMAL;
         FcPatternGetInteger(set->fonts[i],FC_WEIGHT,0,&weight);
         FcPatternGetInteger(set->fonts[i],FC_WIDTH,0,&width);
