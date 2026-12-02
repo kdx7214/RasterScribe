@@ -9,6 +9,13 @@ rsdecode: rsdecode.cpp
 rsgen: rsgen.cpp
 	$(CXX) $(CPPFLAGS) $(shell pkg-config --cflags freetype2 fontconfig) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(shell pkg-config --libs freetype2 fontconfig) $(LDLIBS)
 
+LIBTORCH_DIR ?= $(HOME)/libraries/libtorch
+TORCH_CFLAGS = -isystem $(LIBTORCH_DIR)/include -isystem $(LIBTORCH_DIR)/include/torch/csrc/api/include -D_GLIBCXX_USE_CXX11_ABI=1
+TORCH_LIBS = -L$(LIBTORCH_DIR)/lib -Wl,-rpath,$(LIBTORCH_DIR)/lib -ltorch -ltorch_cpu -lc10
+
+rstorch_test: rstorch_test.cpp
+	$(CXX) $(CPPFLAGS) $(TORCH_CFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $< $(TORCH_LIBS) $(LDLIBS)
+
 .PHONY: clean
 clean:
-	$(RM) rsdecode rsgen
+	$(RM) rsdecode rsgen rstorch_test
