@@ -30,4 +30,4 @@ rstrain: rstrain.cpp rsglyph.h rsnormalize.h
 
 .PHONY: clean
 clean:
-	$(RM) rsdecode rsgen rstorch_test rsglyph_test rstrain_smoke rstrain
+	$(RM) rsdecode rsgen rstorch_test rsglyph_test rstrain_smoke rstrain rsdiag
