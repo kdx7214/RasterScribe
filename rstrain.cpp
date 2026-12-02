@@ -31,11 +31,13 @@ struct NetImpl:torch::nn::Module {
 TORCH_MODULE(Net);
 // CPU trainer; deterministic epoch ordering and checkpoint at batch boundaries.
 int main(int argc,char**argv){
-    if(argc<3 || argc>6){std::cerr<<"Usage: rstrain dataset run_directory [epochs [batch_size [max_training_glyphs]]]\n";return 1;}
+    if(argc<3 || argc>8){std::cerr<<"Usage: rstrain dataset run_directory [epochs [batch_size [max_training_glyphs [seed [autosave_seconds]]]]]\n";return 1;}
     try{
         std::string dir=fs::absolute(argv[1]).lexically_normal().string();
         fs::path run=argv[2];fs::create_directories(run);
         int epochs=argc>3?std::stoi(argv[3]):10,batch=argc>4?std::stoi(argv[4]):32,limit=argc>5?std::stoi(argv[5]):0;
+        unsigned seed=argc>6?std::stoul(argv[6]):42;
+        int autosave=argc>7?std::stoi(argv[7]):300;
         int epoch=0;size_t next=0;double total=0;size_t seen=0;
         std::string latest,previous,saved_dir;
         auto state=run/"training.state";
@@ -44,9 +46,19 @@ int main(int argc,char**argv){
             std::ifstream f(state);
             if(!(std::getline(f,saved_dir)&& f>>latest>>previous>>epochs>>batch>>limit) || saved_dir!=dir)
                 throw std::runtime_error("Invalid state or different dataset");
-        }else if(fs::exists(run/"final.pt") || fs::exists(run/"config.txt"))
-            throw std::runtime_error("Run directory already used; choose a new directory");
-        if(epochs<1||batch<1||limit<0)throw std::runtime_error("Invalid training settings");
+            // Older state files have no seed or interval; preserve their defaults.
+            seed=42;autosave=300;
+            std::string extra;
+            std::getline(f,extra);
+            std::istringstream settings(extra);
+            if(settings>>seed){
+                if(!(settings>>autosave))throw std::runtime_error("Invalid saved settings");
+            }
+        }else if(fs::exists(run/"final.pt"))
+            throw std::runtime_error("Training already completed; choose a new run directory");
+        else if(fs::exists(run/"config.txt") || fs::exists(run/"checkpoint_a.pt") || fs::exists(run/"checkpoint_b.pt"))
+            throw std::runtime_error("Incomplete run without training.state; preserve files for recovery");
+        if(epochs<1||batch<1||limit<0||autosave<1)throw std::runtime_error("Invalid training settings");
         auto labels=rs::read_labels(dir);
         std::map<unsigned,int64_t> classes;
         for(auto &g:labels)classes.emplace(g.codepoint,0);
@@ -55,7 +67,7 @@ int main(int argc,char**argv){
         std::vector<std::string> names;
         for(auto &g:labels)if(validation.emplace(g.image,false).second)names.push_back(g.image);
         if(names.size()<2)throw std::runtime_error("Need at least two images");
-        std::mt19937 rng(42);std::shuffle(names.begin(),names.end(),rng);
+        std::mt19937 rng(seed);std::shuffle(names.begin(),names.end(),rng);
         for(size_t i=0;i<std::max(size_t(1),names.size()/5);++i)validation[names[i]]=true;
         std::vector<int64_t> train,val,cl,it;
         std::vector<uint8_t> pixels;
@@ -79,12 +91,12 @@ int main(int argc,char**argv){
         auto x=torch::from_blob(pixels.data(),{int64_t(labels.size()),1,48,48},torch::kUInt8).clone();
         pixels.clear();pixels.shrink_to_fit();
         auto c=torch::tensor(cl),t=torch::tensor(it);
-        torch::manual_seed(42);torch::set_num_threads(4);
+        torch::manual_seed(seed);torch::set_num_threads(4);
         Net model(classes.size());
         auto opt=std::make_unique<torch::optim::Adam>(model->parameters(),torch::optim::AdamOptions(0.001));
         auto config=run/"config.txt";
         std::ostringstream cfg;
-        cfg<<dir<<'\n'<<fingerprint<<'\n'<<epochs<<' '<<batch<<' '<<limit<<"\narchitecture=cnn1 seed=42 threads=4\n";
+        cfg<<dir<<'\n'<<fingerprint<<'\n'<<epochs<<' '<<batch<<' '<<limit<<"\narchitecture=cnn1 seed="<<seed<<" threads=4\n";
         for(auto &p:classes)cfg<<p.first<<' '<<p.second<<'\n';
         if(resume){
             std::ifstream f(config);std::ostringstream old;old<<f.rdbuf();
@@ -123,7 +135,8 @@ int main(int argc,char**argv){
             a.save_to((run/"checkpoint.tmp").string());
             fs::rename(run/"checkpoint.tmp",run/name);
             std::ofstream f(run/"state.tmp");
-            f<<dir<<'\n'<<name<<' '<<(latest.empty()?"-":latest)<<' '<<epochs<<' '<<batch<<' '<<limit<<'\n';
+            f<<dir<<'\n'<<name<<' '<<(latest.empty()?"-":latest)<<' '<<epochs<<' '<<batch<<' '<<limit<<' '<<seed<<' '<<autosave<<'\n';
+            f<<"completed_epochs="<<epoch<<" next_glyph="<<next<<" next_batch="<<next/size_t(batch)<<'\n';
             f.close();if(!f)throw std::runtime_error("State write failed");
             fs::rename(run/"state.tmp",state);previous=latest;latest=name;
         };
@@ -133,7 +146,7 @@ int main(int argc,char**argv){
         std::cout<<"Training glyphs="<<train.size()<<" validation="<<val.size()<<" classes="<<classes.size()
                  <<" starting epoch="<<epoch+1<<" next glyph="<<next<<std::endl;
         for(;epoch<epochs&&!stopping;){
-            auto order=train;std::mt19937 erng(42u+unsigned(epoch));std::shuffle(order.begin(),order.end(),erng);
+            auto order=train;std::mt19937 erng(seed+unsigned(epoch));std::shuffle(order.begin(),order.end(),erng);
             model->train();
             while(next<order.size()&&!stopping){
                 auto end=std::min(next+size_t(batch),order.size());
@@ -143,7 +156,7 @@ int main(int argc,char**argv){
                     torch::nn::functional::cross_entropy(out.second,t.index_select(0,idx));
                 opt->zero_grad();loss.backward();opt->step();
                 total+=loss.item<double>()*(end-next);seen+=end-next;next=end;
-                if(std::chrono::steady_clock::now()-last>=std::chrono::minutes(5)){save();last=std::chrono::steady_clock::now();}
+                if(std::chrono::steady_clock::now()-last>=std::chrono::seconds(autosave)){save();last=std::chrono::steady_clock::now();std::cout<<"Periodic checkpoint saved: epoch="<<epoch+1<<" next glyph="<<next<<std::endl;}
             }
             if(stopping)break;
             model->eval();torch::NoGradGuard guard;
