@@ -40,7 +40,7 @@ Ubuntu development packages: `sudo apt install g++ make pkg-config libavformat-d
 
 The local FFmpeg build is GPL-enabled. FFmpeg licensing depends on configuration; for public binary distribution prefer an LGPL-compatible build and review all applicable linking and redistribution obligations. RasterScribe source remains 0BSD. Windows builds and distribution licensing have not yet been validated.
 
-## Selected synthetic generator dependencies
+## Adopted synthetic generator dependencies
 
 | Library | Purpose | Scope | Reported pkg-config version | License |
 |---|---|---|---|---|
@@ -51,4 +51,4 @@ Ubuntu installation: `sudo apt install libfreetype-dev libfontconfig1-dev`.
 
 Verification: `pkg-config --modversion freetype2 fontconfig`.
 
-Both packages are installed and detected as of 2026-12-02. The FreeType value is the reported pkg-config version, not necessarily the upstream release number. Generator compilation and minimum supported versions are not yet established. These dependencies will not be required by the decoder or ordinary OCR inference. HarfBuzz remains a candidate; Windows font discovery is deferred.
+Both packages are installed, detected and successfully used to compile and run rsgen as of 2026-12-02. The FreeType value is the reported pkg-config version, not necessarily the upstream release number. Generator compilation is verified locally; minimum supported versions remain undetermined. These dependencies will not be required by the decoder or ordinary OCR inference. HarfBuzz remains a candidate; Windows font discovery is deferred.
