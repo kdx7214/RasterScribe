@@ -7,8 +7,64 @@
 #include <codecvt>
 #include <locale>
 namespace fs=std::filesystem;
+struct Component {
+    int x,y,right,bottom;
+    std::vector<int> pixels;
+};
+static std::vector<Component> components(const rs::Image& im,int top,int bottom){
+    std::vector<int> seen(size_t(im.w)*(bottom-top));
+    auto ink=[&](int x,int y){
+        const auto* p=&im.rgba[(size_t(y)*im.w+x)*4];
+        return p[3]&&(77u*p[0]+150u*p[1]+29u*p[2])/256>=64;
+    };
+    std::vector<Component> result;
+    for(int y=top;y<bottom;++y)for(int x=0;x<im.w;++x){
+        int pos=(y-top)*im.w+x;
+        if(seen[pos]||!ink(x,y))continue;
+        Component c{x,y,x+1,y+1,{pos}};
+        seen[pos]=1;
+        for(size_t i=0;i<c.pixels.size();++i){
+            int px=c.pixels[i]%im.w,py=top+c.pixels[i]/im.w;
+            c.x=std::min(c.x,px);c.right=std::max(c.right,px+1);
+            c.y=std::min(c.y,py);c.bottom=std::max(c.bottom,py+1);
+            for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
+                int nx=px+dx,ny=py+dy;
+                if(nx<0||nx>=im.w||ny<top||ny>=bottom)continue;
+                int n=(ny-top)*im.w+nx;
+                if(!seen[n]&&ink(nx,ny)){seen[n]=1;c.pixels.push_back(n);}
+            }
+        }
+        result.push_back(std::move(c));
+    }
+    // Attach small detached marks to nearby taller bodies.
+    int height=bottom-top;
+    for(size_t i=0;i<result.size();++i){
+        auto& a=result[i];
+        if(a.pixels.empty()||a.bottom-a.y>std::max(2,height/4))continue;
+        size_t best=result.size();int score=1000000;
+        for(size_t j=0;j<result.size();++j){
+            auto& b=result[j];
+            if(i==j||b.pixels.empty()||b.bottom-b.y<height/3)continue;
+            if(a.bottom>b.y)continue;
+            int gap=b.y-a.bottom;
+            int dx=std::abs(a.x+a.right-b.x-b.right);
+            if(gap>height/3||dx>std::max(4,b.right-b.x))continue;
+            int cost=dx+2*gap;
+            if(cost<score){score=cost;best=j;}
+        }
+        if(best<result.size()){
+            auto& b=result[best];
+            b.x=std::min(b.x,a.x);b.right=std::max(b.right,a.right);
+            b.y=std::min(b.y,a.y);b.bottom=std::max(b.bottom,a.bottom);
+            b.pixels.insert(b.pixels.end(),a.pixels.begin(),a.pixels.end());a.pixels.clear();
+        }
+    }
+    result.erase(std::remove_if(result.begin(),result.end(),[](const Component& c){return c.pixels.empty();}),result.end());
+    std::stable_sort(result.begin(),result.end(),[](const Component& a,const Component& b){return a.x+a.right<b.x+b.right;});
+    return result;
+}
 int main(int argc,char**argv){
-    if(argc<4 || (argc>4 && std::string(argv[3])!="--images" && std::string(argv[3])!="--gaps")){std::cerr<<"Usage: rsrecognize model.pt config.txt dataset OR rsrecognize model.pt config.txt --images|--gaps image.pam ...\n";return 1;}
+    if(argc<4 || (argc>4 && std::string(argv[3])!="--images" && std::string(argv[3])!="--gaps" && std::string(argv[3])!="--components")){std::cerr<<"Usage: rsrecognize model.pt config.txt dataset OR rsrecognize model.pt config.txt --images|--gaps|--components image.pam ...\n";return 1;}
     try{
         std::ifstream cfg(argv[2]);
         std::string row;
@@ -30,7 +86,8 @@ int main(int argc,char**argv){
         Net model(codes.size());
         torch::load(model,std::string(argv[1]));
         model->eval();torch::NoGradGuard guard;
-        if(std::string(argv[3])=="--images" || std::string(argv[3])=="--gaps"){
+        if(std::string(argv[3])=="--images" || std::string(argv[3])=="--gaps" || std::string(argv[3])=="--components"){
+            bool cc=std::string(argv[3])=="--components";
             bool gaps=std::string(argv[3])=="--gaps";
             if(argc<5)throw std::runtime_error("No images supplied");
             std::wstring_convert<std::codecvt_utf8<char32_t>,char32_t> utf8;
@@ -52,7 +109,11 @@ int main(int argc,char**argv){
                     std::vector<int> cols(im.w);
                     for(int x=0;x<im.w;++x)for(int y=top;y<bottom;++y)cols[x]+=ink(x,y);
                     std::vector<rs::GlyphLabel> glyphs;
-                    for(int x=0;x<im.w;){
+                    std::vector<Component> parts;
+                    if(cc){
+                        parts=components(im,top,bottom);
+                        for(auto& c:parts)glyphs.push_back({argv[arg],0,0,0,0,c.x,c.y,c.right-c.x,c.bottom-c.y});
+                    }else for(int x=0;x<im.w;){
                         if(!cols[x]){++x;continue;}
                         int right=x+1;while(right<im.w&&cols[right])++right;
                         int a=bottom,b=top;
@@ -64,8 +125,22 @@ int main(int argc,char**argv){
                         rs::LineBounds bounds{top,bottom,0};
                         for(auto& g:glyphs)bounds.max_width=std::max(bounds.max_width,g.w);
                         std::vector<uint8_t> pixels;
-                        for(auto& g:glyphs){
-                            auto p=line?rs::line_glyph_input(im,g,bounds):rs::glyph_input(im,g);
+                        for(size_t k=0;k<glyphs.size();++k){
+                            auto g=glyphs[k];
+                            rs::Image isolated;
+                            if(cc){
+                                isolated.w=g.w;isolated.h=bottom-top;
+                                isolated.rgba.resize(size_t(isolated.w)*isolated.h*4);
+                                for(int pos:parts[k].pixels){
+                                    int x=pos%im.w-g.x,y=pos/im.w;
+                                    auto* p=&isolated.rgba[(size_t(y)*isolated.w+x)*4];
+                                    p[0]=p[1]=p[2]=p[3]=255;
+                                }
+                                g.x=0;g.y-=top;
+                            }
+                            const auto& source=cc?isolated:im;
+                            auto b=cc?rs::LineBounds{0,bottom-top,bounds.max_width}:bounds;
+                            auto p=line?rs::line_glyph_input(source,g,b):rs::glyph_input(source,g);
                             pixels.insert(pixels.end(),p.begin(),p.end());
                         }
                         auto input=torch::from_blob(pixels.data(),{int64_t(glyphs.size()),1,48,48},torch::kUInt8).to(torch::kFloat32)/255;
