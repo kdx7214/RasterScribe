@@ -28,13 +28,15 @@ int main(int argc,char** argv){
     auto* visual=new QTextEdit;
     auto* markup=new QPlainTextEdit;
     visual->setAcceptRichText(false);
+    QFont editFont("DejaVu Sans Mono",14);
+    editFont.setStyleHint(QFont::Monospace);
+    visual->setFont(editFont);markup->setFont(editFont);
     tabs->addTab(visual,"Visual");tabs->addTab(markup,"HTML italic tags");
     auto* italic=new QPushButton("Italic (Ctrl+I)");
     panel->addWidget(italic);panel->addWidget(tabs,1);
     auto* save=new QPushButton("Save (Ctrl+S)");
-    auto* skip=new QPushButton("Skip");
-    auto* actions=new QHBoxLayout;actions->addWidget(skip);actions->addWidget(save);panel->addLayout(actions);
-    save->setEnabled(false);skip->setEnabled(false);
+    auto* actions=new QHBoxLayout;actions->addStretch();actions->addWidget(save);panel->addLayout(actions);
+    save->setEnabled(false);
     auto* status=new QLabel("Open a review list to begin.");
     layout->addWidget(status);
     QImage original;
@@ -133,7 +135,7 @@ int main(int argc,char** argv){
         italic->setEnabled(tabs->currentIndex()==0);switching=false;
         current=i;loaded=contents();
         QSignalBlocker block(list);list->setCurrentRow(i);
-        save->setEnabled(true);skip->setEnabled(true);return true;
+        save->setEnabled(true);return true;
     };
     auto openQueue=[&](const QString& dir){
         QDir candidate(dir);QString raw;
@@ -151,9 +153,8 @@ int main(int argc,char** argv){
         if(next.isEmpty()||!discard())return;
         queue=candidate;entries=next;current=-1;
         {QSignalBlocker block(list);list->clear();for(const auto& e:entries)list->addItem(e.id);}
-        save->setEnabled(false);skip->setEnabled(false);progress();
-        int i=0;while(i<entries.size()&&verified(i))++i;
-        select(i==entries.size()?0:i);
+        save->setEnabled(false);progress();
+        select(0);
     };
     open->setText("Open review list...");
     QObject::connect(open,&QPushButton::clicked,&window,[&](){
@@ -165,10 +166,8 @@ int main(int argc,char** argv){
         if(!discard()||!select(i)){QSignalBlocker block(list);list->setCurrentRow(current);}
     });
     auto advance=[&](){
-        for(int i=current+1;i<entries.size();++i)if(!verified(i)){select(i);return;}
-        for(int i=0;i<current;++i)if(!verified(i)){select(i);return;}
-        if(current>=0&&verified(current))window.close();
-        else status->setText(status->text()+" — Unfinished entry remains");
+        if(current+1<entries.size())select(current+1);
+        else window.close();
     };
     auto saveCurrent=[&](){
         if(current<0)return;
@@ -188,7 +187,6 @@ int main(int argc,char** argv){
     QObject::connect(save,&QPushButton::clicked,&window,saveCurrent);
     auto* saveKey=new QShortcut(QKeySequence::Save,&window);
     QObject::connect(saveKey,&QShortcut::activated,&window,saveCurrent);
-    QObject::connect(skip,&QPushButton::clicked,&window,[&](){if(discard())advance();});
     if(argc>1){
         QString path=QString::fromLocal8Bit(argv[1]);
         if(QFileInfo(path).isDir())openQueue(path);else load(path);
