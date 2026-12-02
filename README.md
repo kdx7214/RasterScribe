@@ -10,7 +10,7 @@ RasterScribe does not perform audio recognition, translation, language correctio
 
 ## Development status
 
-Initial bitmap decoder and synthetic generator milestones complete; initial CNN glyph learning and interrupted training continuation demonstrated. No full-track OCR implementation yet. The C++ decoder uses FFmpeg libraries and supports timed cues and optional native RGBA PAM export. The goal is a complete recognition and training pipeline, followed by measured improvements on unseen real subtitles.
+Initial bitmap decoder and synthetic generator milestones complete; initial CNN glyph learning and interrupted training continuation demonstrated. Standalone inference and experimental real bitmap OCR demonstrated on SD/HD VobSub and PGS; no full-track OCR or SRT output yet. The C++ decoder uses FFmpeg libraries and supports timed cues and optional native RGBA PAM export. The goal is a complete recognition and training pipeline, followed by measured improvements on unseen real subtitles.
 
 C++ and handwritten GNU Makefiles only; no CMake or Python. Linux and Windows are target platforms.
 
@@ -30,4 +30,8 @@ Build with `make rsgen` (FreeType and Fontconfig development libraries required)
 
 ## Initial trainer
 
-Build `make rstrain` with CPU LibTorch (see dependencies). Run `./rstrain dataset run_directory [epochs [batch_size [max_training_glyphs [seed [autosave_seconds [glyph|line]]]]]]`. Repeat the dataset and run directory to resume an interrupted run. Recognition merges common typographic dash/minus variants into ASCII hyphen and typographic apostrophe variants into ASCII apostrophe; original codepoints remain in source labels and error reports. Build `make rsdiag` and run `./rsdiag dataset run_directory epoch` to summarize character confusions by font, pixel size and formatting. Keep datasets, checkpoints and model experiments local. Synthetic glyph learning, checkpoint fallback, periodic autosave and mid-epoch continuation verified. Line-relative mode reached 94.18% character and 97.98% peak italic accuracy on synthetic validation (different epochs); real segmentation and SRT recognition remain pending.
+Build `make rstrain` with CPU LibTorch (see dependencies). Run `./rstrain dataset run_directory [epochs [batch_size [max_training_glyphs [seed [autosave_seconds [glyph|line]]]]]]`. Repeat the dataset and run directory to resume an interrupted run. Recognition merges common typographic dash/minus variants into ASCII hyphen and typographic apostrophe variants into ASCII apostrophe; original codepoints remain in source labels and error reports. Build `make rsdiag` and run `./rsdiag dataset run_directory epoch` to summarize character confusions by font, pixel size and formatting. Keep datasets, checkpoints and model experiments local. Synthetic glyph learning, checkpoint fallback, periodic autosave and mid-epoch continuation verified. Line-relative mode reached 94.18% character and 97.98% peak italic accuracy on synthetic validation (different epochs); experimental real segmentation is working; full-track SRT output remains pending.
+
+## Experimental recognition
+
+Build `make rsrecognize`. Run `./rsrecognize model.pt config.txt dataset` to reproduce saved-run synthetic validation, or `./rsrecognize model.pt config.txt --components image.pam ...` for experimental real bitmap OCR with italic tags. `--images` uses projection segmentation; `--gaps` adds projection-based spacing diagnostics. Word spacing is estimated independently per line. Tested on 30 real subtitle images across SD/HD VobSub and PGS; real accuracy not yet quantified. No SRT output or language correction.
