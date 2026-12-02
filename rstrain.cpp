@@ -84,7 +84,7 @@ int main(int argc,char**argv){
             for(auto b:g.image)hash(b);
             for(unsigned v:{g.index,g.codepoint,g.italic,g.line})for(int j=0;j<4;++j)hash(v>>(8*j));
             pixels.insert(pixels.end(),p.begin(),p.end());
-            cl.push_back(classes.at(g.codepoint));it.push_back(g.italic);
+            cl.push_back(classes.at(rs::normalize_codepoint(g.codepoint)));it.push_back(g.italic);
             (validation.at(g.image)?val:train).push_back(i);
         }
         std::shuffle(train.begin(),train.end(),rng);
