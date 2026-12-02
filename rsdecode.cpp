@@ -1,13 +1,30 @@
 #include <cstdio>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <climits>
+#include <vector>
+#include <cerrno>
 extern "C" {
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
 #include <libavutil/error.h>
 }
 int main(int argc, char **argv) {
-    if (argc != 2) {
-        std::fprintf(stderr, "Usage: rsdecode input.idx|input.sup\n");
+    int track = 0;
+    const char *input = nullptr;
+    if (argc == 2) input = argv[1];
+    else if (argc == 4 && std::strcmp(argv[1], "--track") == 0) {
+        char *end = nullptr;
+        errno = 0;
+        long n = std::strtol(argv[2], &end, 10);
+        if (!errno && *argv[2] && !*end && n > 0 && n <= INT_MAX) {
+            track = int(n);
+            input = argv[3];
+        }
+    }
+    if (!input) {
+        std::fprintf(stderr, "Usage: rsdecode [--track N] input.mkv|input.idx|input.sup\n");
         return 1;
     }
     AVFormatContext *format = nullptr;
@@ -17,12 +34,49 @@ int main(int argc, char **argv) {
     int stream = -1;
     unsigned packets = 0, events = 0, errors = 0;
     const AVCodec *codec = nullptr;
-    int ret = avformat_open_input(&format, argv[1], nullptr, nullptr);
+    std::vector<int> tracks;
+    int ret = avformat_open_input(&format, input, nullptr, nullptr);
     if (ret < 0) goto cleanup;
     ret = avformat_find_stream_info(format, nullptr);
     if (ret < 0) goto cleanup;
-    stream = av_find_best_stream(format, AVMEDIA_TYPE_SUBTITLE, -1, -1, &codec, 0);
-    if (stream < 0) { ret = stream; goto cleanup; }
+    for (unsigned i = 0; i < format->nb_streams; ++i)
+        if (format->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE)
+            tracks.push_back(int(i));
+    if (tracks.empty()) {
+        std::fprintf(stderr, "No subtitle tracks found.\n");
+        goto cleanup;
+    }
+    if (!track && tracks.size() > 1) {
+        std::printf("Multiple subtitle tracks found:\n");
+        for (size_t i = 0; i < tracks.size(); ++i) {
+            const AVStream *st = format->streams[tracks[i]];
+            const AVDictionaryEntry *lang = av_dict_get(st->metadata, "language", nullptr, 0);
+            const AVDictionaryEntry *title = av_dict_get(st->metadata, "title", nullptr, 0);
+            const auto id = st->codecpar->codec_id;
+            std::printf("Track %zu: %s %s default=%s forced=%s %s%s\n",
+                i+1, lang ? lang->value : "und", avcodec_get_name(id),
+                st->disposition & AV_DISPOSITION_DEFAULT ? "yes" : "no",
+                st->disposition & AV_DISPOSITION_FORCED ? "yes" : "no",
+                title ? title->value : "",
+                id == AV_CODEC_ID_DVD_SUBTITLE || id == AV_CODEC_ID_HDMV_PGS_SUBTITLE ? "" : " [unsupported]");
+        }
+        std::printf("Specify --track N.\n");
+        status = 0;
+        goto cleanup;
+    }
+    if (!track) track = 1;
+    if (size_t(track) > tracks.size()) {
+        std::fprintf(stderr, "Invalid subtitle track: %d\n", track);
+        goto cleanup;
+    }
+    stream = tracks[track-1];
+    if (format->streams[stream]->codecpar->codec_id != AV_CODEC_ID_DVD_SUBTITLE &&
+        format->streams[stream]->codecpar->codec_id != AV_CODEC_ID_HDMV_PGS_SUBTITLE) {
+        std::fprintf(stderr, "Unsupported subtitle format.\n");
+        goto cleanup;
+    }
+    codec = avcodec_find_decoder(format->streams[stream]->codecpar->codec_id);
+    if (!codec) { ret = AVERROR_DECODER_NOT_FOUND; goto cleanup; }
     ctx = avcodec_alloc_context3(codec);
     if (!ctx) { ret = AVERROR(ENOMEM); goto cleanup; }
     ret = avcodec_parameters_to_context(ctx, format->streams[stream]->codecpar);
