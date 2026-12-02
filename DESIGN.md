@@ -148,3 +148,7 @@ Next actions (supersede earlier next-action sections):
 4. Continue segmentation/spacing/italic improvements based on measured failures; then full-track SRT with original timing, human corrections and RSI. No language correction, audio or missing-caption reconstruction. C++17, GNU Make, no Python/CMake. CPU LibTorch sufficient for now.
 
 Known limitations: component merging heuristic can misattach marks, touching glyphs remain unresolved, line projection can split/merge lines, bright foreground assumption, spacing heuristic may fail short/italic lines, no confidence rejection, no real quantitative benchmark, no stable vocabulary/retraining support yet. Keep scope simple. User is pleased with first real OCR and wants to continue.
+
+## Character ambiguity: inherent OCR limitation
+
+User emphasizes that every subtitle OCR model they have used sometimes fails on ambiguous characters. Distinguish learnable visual confusions, ambiguity resolvable by recurring visual evidence within a track, and intrinsically indistinguishable raster glyphs. Targeted training should reduce avoidable errors, not promise perfect recognition. Preserve uncertainty for human review where possible; confidence alone is not proof of correctness. Do not use dictionary or language correction to conceal ambiguity. Evaluate against verified ground truth and comparable OCR engines; residual ambiguity is expected, not automatically a reason for more training. Future uncertainty reporting and track adaptation are proposals, not implemented features.
