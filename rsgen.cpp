@@ -35,7 +35,7 @@ int main(int argc, char **argv) {
         count = unsigned(n); seed = unsigned(s);
     } catch (...) { return 1; }
     const std::u32string alphabet=U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,?!'-:[]";
-    const std::u32string extra=U"ÀÁÂÄÆÇÈÉÊËÌÍÎÏÑÒÓÔÖŒÙÚÛÜŸßàáâäæçèéêëìíîïñòóôöœùúûüÿ¿¡«»’“”–—…♪♫";
+    const std::u32string extra=U"ÀÁÂÄÆÇÈÉÊËÌÍÎÏÑÒÓÔÖŒÙÚÛÜŸßàáâäæçèéêëìíîïñòóôöœùúûüÿ¿¡«»’“”–—…♪♫()\";/\\&%+=#@*$€£";
     std::wstring_convert<std::codecvt_utf8<char32_t>,char32_t> utf8;
     std::vector<std::u32string> corpus;
     if (argc==5) {
