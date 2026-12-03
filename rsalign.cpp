@@ -107,15 +107,15 @@ int main(int argc,char** argv){
             }catch(const std::exception& e){++rejected;std::cout<<"Entry "<<id<<": rejected: "<<e.what()<<"\n";}
         }
         std::cout<<"Candidate entries="<<accepted<<" Rejected="<<rejected<<" Glyphs="<<total<<" Character corrections="<<chars<<" Italic corrections="<<styles<<"\n";
-        if(argc==3&&accepted&&!rejected){
+        if(argc==3&&accepted){
             fs::path out=argv[2];
             if(!fs::create_directory(out))throw std::runtime_error("Cannot create output directory");
             std::ofstream bin(out/"glyphs.bin",std::ios::binary),lab(out/"labels.tsv");
             bin.write(pixels.data(),pixels.size());lab<<labels.str();
             bin.close();lab.close();
             if(!bin||!lab)throw std::runtime_error("Export failed; discard incomplete output directory");
-            std::cout<<"Exported "<<total<<" glyphs\n";
-        }else if(argc==3)std::cout<<"No export: all entries must pass\n";
-        return rejected||!accepted?1:0;
+            std::cout<<"Exported "<<total<<" glyphs; excluded "<<rejected<<" entries\n";
+        }else if(argc==3)std::cout<<"No export: no usable entries\n";
+        return !accepted||(argc==2&&rejected)?1:0;
     }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
 }
