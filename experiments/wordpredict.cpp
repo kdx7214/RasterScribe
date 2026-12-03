@@ -5,15 +5,30 @@
 #include <memory>
 #include <cmath>
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+namespace fs = std::filesystem;
 int main(int argc,char** argv){
-    if(argc<3){std::cerr<<"Usage: rswordpredict model.pt image.pam ...\n";return 1;}
+    if(argc<3){std::cerr<<"Usage: rswordpredict model.pt [--review new_directory] image.pam ...\n";return 1;}
+    bool review=std::string(argv[2])=="--review";
+    if(review && argc<5)return 1;
     tesseract::TessBaseAPI api;
     if(api.Init(nullptr,"eng",tesseract::OEM_LSTM_ONLY))return 1;
     api.SetPageSegMode(tesseract::PSM_SINGLE_BLOCK);
     try{
         torch::set_num_threads(4);
         Net net;torch::load(net,argv[1]);net->eval();torch::NoGradGuard guard;
-        for(int i=2;i<argc;++i){
+        fs::path dir;
+        std::ofstream queue;
+        if(review){
+            dir=argv[3];
+            if(!fs::create_directory(dir))throw std::runtime_error("Review directory already exists");
+            queue.open(dir/"queue.tsv");
+            if(!queue)throw std::runtime_error("Cannot write queue");
+        }
+        for(int i=review?4:2;i<argc;++i){
+            std::string formatted;
+            bool active=false, first=true;
             auto im=rs::read_pam(argv[i]);
             int scale=im.h<60?3:1,pad=12;
             cv::Mat ink(im.h,im.w,CV_8U,cv::Scalar(0));
@@ -45,9 +60,40 @@ int main(int argc,char** argv){
                 auto prob=net->forward(pixels(crop).unsqueeze(0)).softmax(1);
                 double italic=prob[0][1].item<double>();
                 std::unique_ptr<char[]> label(it->GetUTF8Text(tesseract::RIL_WORD));
+                if(review && label && *label){
+                    bool newline=!first && it->IsAtBeginningOf(tesseract::RIL_TEXTLINE);
+                    if(newline){
+                        if(active)formatted+="</i>";
+                        active=false;formatted+='\n';
+                    }else if(!first){
+                        if(active && italic<0.5){formatted+="</i>";active=false;}
+                        formatted+=' ';
+                    }
+                    if((italic>=0.5)!=active){formatted+=italic>=0.5?"<i>":"</i>";active=!active;}
+                    formatted+=label.get();first=false;
+                }
                 std::cout<<(label?label.get():"")<<'\t'<<(italic>=0.5?"italic":"regular")<<'\t'<<italic<<'\n';
             }while(it->Next(tesseract::RIL_WORD));
+            if(review){
+                if(active)formatted+="</i>";
+                auto name=fs::absolute(argv[i]).string();
+                if(name.find_first_of("\t\r\n")!=std::string::npos)throw std::runtime_error("Invalid image path");
+                int id=i-3;
+                std::ofstream out(dir/(std::to_string(id)+".ocr.txt"));
+                out<<formatted<<'\n';out.close();
+                if(!out)throw std::runtime_error("Cannot write OCR text");
+                queue<<id<<'\t'<<name<<'\n';
+                if(!queue)throw std::runtime_error("Cannot write queue");
+            }
             it.reset();api.Clear();
+        }
+        if(review){
+            queue.close();if(!queue)throw std::runtime_error("Cannot close queue");
+            std::ofstream model(dir/"model.txt");
+            model<<fs::absolute(argv[1]).string()<<"\nTesseract + word CNN\n";model.close();
+            if(!model)throw std::runtime_error("Cannot write model info");
+            std::ofstream done(dir/".complete");done.close();
+            if(!done)throw std::runtime_error("Cannot mark queue complete");
         }
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }
