@@ -82,3 +82,14 @@ Installed and tested locally: libtesseract-dev / tesseract-ocr-eng (5.3.4), libl
 ## Optional preprocessing experiment utility
 
 ImageMagick 6.9.12-98 Q16 installed via sudo apt install imagemagick (Test83). Used convert/identify and Tesseract CLI for Tests84–90 only. Not a RasterScribe build or runtime dependency. The C++ predictor uses existing OpenCV/Tesseract dependencies for the opt-in scale and blacklist settings. ImageMagick control differs slightly from the C++ mask/API; do not assume pixel equivalence.
+
+## Runtime, training and release policy (2026-12-03)
+
+- Runtime and training are independent deliverables and build targets. Runtime consumes versioned exported models; it must not require training frameworks, datasets, review GUI, compilers or training utilities. Shared dependency-neutral code is permitted. Keep the existing repository layout until the experimental baseline is stable.
+- Normal operation is a standalone command-line converter producing UTF-8 SRT from bitmap subtitles. No end-user GUI is planned. The review GUI is training-only. Preserve exact visible characters, punctuation, spacing, line breaks, mixed/partial-word italics and timing within SRT limitations; no linguistic or typographic normalization.
+- Subtitle Edit integration is a long-term goal: a documented CLI and potentially a bitmap recognition interface. Native integration is not implemented or guaranteed by its maintainers.
+- Initial public release requires tested native Windows x64 AND Linux Mint Cinnamon x64 runtime packages. Windows is release-blocking. Other Linux distributions are untested until verified; test as time/resources permit. Exact supported OS versions to be determined by testing. macOS and ARM are optional future targets.
+- Provide downloadable portable archives (e.g. Windows ZIP and Linux tar.gz) with private application libraries, trained models, configuration and license notices. Resolve resources relative to executable, not working directory. No separately installed OCR software, training dependencies, mandatory GPU, network access, automatic downloads or administrator/root privileges. Avoid system OCR/model/config overrides; use controlled library loading. Fundamental OS libraries/kernel remain platform prerequisites.
+- Test clean offline systems, conflicting installed OCR libraries, unrelated working directories, Unicode/space paths, read-only installation and unprivileged execution. Compare cross-platform SRT results; do not claim identical output or compatibility until verified. Audit redistribution rights and licenses. Automated native builds are desirable; compiler/runtime choices remain open.
+
+These are agreed requirements, not implemented packaging or verified Windows support.
