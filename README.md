@@ -151,3 +151,7 @@ RS_OCR_SCALE=2 RS_OCR_BLACKLIST='|' RS_OCR_LINES=0 experiments/rswordpredict exp
 ```
 
 Use new export and output paths. The SRT mode consumes cues.tsv, preserves decoded timing to millisecond precision, and writes word-level italics. Multiple rectangles per cue are currently rejected; empty recognition gets an explicit placeholder. PGS remains deferred. Test116 processed 1029 PAL VobSub cues in 8.755s recognition time on CPU, with one empty cue and zero decoder/timing/export errors. Full episode playback found zero observed formatting or introduced timing errors, 36 reported text-error incidents. This is not exhaustive accuracy measurement. See SESSION.md. Block OCR remains default; optional line segmentation and simulated hybrid fallback are not adopted for playback.
+
+### Second full-episode playback (Test 119)
+
+Unchanged Run04 baseline processed Haven S04E05 (NTSC720x480 VobSub) in 6.563s for 731 cues, nine empty, zero decoder/timing/export errors. Full playback found one confirmed false-positive italic word (a), no confirmed introduced timing errors and one unresolved original-track visibility discrepancy. Combined with Test116:1760 cues in15.318s recognition time, ten empty and one observed formatting error. Informal playback assessment, not exhaustive accuracy measurement. Use distinct export/SRT paths for each source to avoid stale outputs. See SESSION.md for error categories and next experiments.
