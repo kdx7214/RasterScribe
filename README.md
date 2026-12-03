@@ -132,3 +132,7 @@ Use new output directories; examples reference local datasets, not bundled files
 ### Latest experimental formatting model
 
 The local leading candidate is `experiments/word_run_03/best.pt`, trained for ten epochs on `experiments/words_03` extracted from 50000 synthetic captions (seed47). Best synthetic validation 98.9257%; existing 60-caption VobSub development benchmark 344/344 formatting regions correct. This does not imply perfect OCR text or generalization. Preserve earlier models and evaluate independent titles before promotion. The model is not bundled or integrated into the main OCR pipeline. Use the predictor command above with the new model path. See SESSION.md for details.
+
+### Real review and OCR configuration (Tests 77–96)
+
+The word predictor supports `--review new_directory image.pam ...` after the model path, producing RSReview-compatible queues without glyph metadata. Optional environment variables RS_OCR_SCALE=2 (default 3; only images shorter than 60 pixels) and RS_OCR_BLACKLIST='|' (default empty) select the leading experimental text configuration. Model and settings are recorded in model.txt. No ImageMagick runtime dependency. On review_06, paired original/improved text accuracy was 92/120 vs 100/120, CER 1.69% vs 1.27%, WER 7.35% vs 5.48%. Formatting model unchanged; paired formatting evaluation pending. Review_06 is now designated for real training after correcting entry106; fresh held-out evaluation is required. See SESSION.md.
