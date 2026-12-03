@@ -24,7 +24,12 @@ int main(int argc,char** argv){
     if(blacklist && !api.SetVariable("tessedit_char_blacklist",blacklist)){
         std::cerr<<"Cannot set OCR blacklist\n";return 1;
     }
-    api.SetPageSegMode(tesseract::PSM_SINGLE_BLOCK);
+    bool lines=false;
+    if(const char* v=std::getenv("RS_OCR_LINES")){
+        if(std::string(v)=="1")lines=true;
+        else if(std::string(v)!="0"){std::cerr<<"RS_OCR_LINES must be 0 or 1\n";return 1;}
+    }
+    api.SetPageSegMode(lines?tesseract::PSM_SINGLE_LINE:tesseract::PSM_SINGLE_BLOCK);
     try{
         torch::set_num_threads(4);
         Net net;torch::load(net,argv[1]);net->eval();torch::NoGradGuard guard;
@@ -46,21 +51,43 @@ int main(int argc,char** argv){
                 auto p=&im.rgba[(size_t(y)*im.w+x)*4];
                 if(p[3]&&(77u*p[0]+150u*p[1]+29u*p[2])/256>=64)ink.at<unsigned char>(y,x)=255;
             }
+            std::vector<std::pair<int,int>> bands;
+            if(lines){
+                for(int y=0;y<im.h;){
+                    if(!cv::countNonZero(ink.row(y))){++y;continue;}
+                    int start=y++;
+                    while(y<im.h && cv::countNonZero(ink.row(y)))++y;
+                    if(!bands.empty()){
+                        auto& prev=bands.back();
+                        int a=prev.second-prev.first,b=y-start;
+                        int large=std::max(a,b),small=std::min(a,b);
+                        if(5*small<=large && 10*(start-prev.second)<=large){
+                            prev.second=y;continue;
+                        }
+                    }
+                    bands.emplace_back(start,y);
+                }
+            }else bands.emplace_back(0,im.h);
+            std::cout<<"IMAGE\t"<<argv[i]<<'\n';
+            for(const auto& band:bands){
+            if(lines && !first){
+                if(active)formatted+="</i>";
+                active=false;formatted+='\n';first=true;
+            }
             cv::Mat input;
-            cv::resize(ink,input,cv::Size(),scale,scale,cv::INTER_NEAREST);
+            cv::resize(ink.rowRange(band.first,band.second),input,cv::Size(),scale,scale,cv::INTER_NEAREST);
             cv::bitwise_not(input,input);
             cv::copyMakeBorder(input,input,pad,pad,pad,pad,cv::BORDER_CONSTANT,cv::Scalar(255));
             api.SetImage(input.data,input.cols,input.rows,1,input.step);
             api.SetSourceResolution(300);
             if(api.Recognize(nullptr))throw std::runtime_error("Recognition failed");
-            std::cout<<"IMAGE\t"<<argv[i]<<'\n';
             std::unique_ptr<tesseract::ResultIterator> it(api.GetIterator());
             if(it)do{
                 int l,t,r,b;
                 if(!it->BoundingBox(tesseract::RIL_WORD,&l,&t,&r,&b))continue;
-                int x=int(std::floor(double(l-pad)/scale)),y=int(std::floor(double(t-pad)/scale));
-                cv::Rect rect(x,y,int(std::ceil(double(r-pad)/scale))-x,int(std::ceil(double(b-pad)/scale))-y);
-                rect &= cv::Rect(0,0,im.w,im.h);
+                int x=int(std::floor(double(l-pad)/scale)),y=int(std::floor(double(t-pad)/scale))+band.first;
+                cv::Rect rect(x,y,int(std::ceil(double(r-pad)/scale))-x,int(std::ceil(double(b-pad)/scale))+band.first-y);
+                rect &= cv::Rect(0,band.first,im.w,band.second-band.first);
                 if(rect.empty())continue;
                 rs::Image crop{rect.width,rect.height,{}};
                 for(int yy=rect.y;yy<rect.y+rect.height;++yy){
@@ -84,6 +111,8 @@ int main(int argc,char** argv){
                 }
                 std::cout<<(label?label.get():"")<<'\t'<<(italic>=0.5?"italic":"regular")<<'\t'<<italic<<'\n';
             }while(it->Next(tesseract::RIL_WORD));
+            it.reset();api.Clear();
+            }
             if(review){
                 if(active)formatted+="</i>";
                 auto name=fs::absolute(argv[i]).string();
@@ -95,12 +124,11 @@ int main(int argc,char** argv){
                 queue<<id<<'\t'<<name<<'\n';
                 if(!queue)throw std::runtime_error("Cannot write queue");
             }
-            it.reset();api.Clear();
         }
         if(review){
             queue.close();if(!queue)throw std::runtime_error("Cannot close queue");
             std::ofstream model(dir/"model.txt");
-            model<<fs::absolute(argv[1]).string()<<"\nTesseract + word CNN\nsmall_scale="<<small_scale<<"\nblacklist="<<(blacklist?blacklist:"")<<"\n";model.close();
+            model<<fs::absolute(argv[1]).string()<<"\nTesseract + word CNN\nsmall_scale="<<small_scale<<"\nblacklist="<<(blacklist?blacklist:"")<<"\nline_mode="<<lines<<"\n";model.close();
             if(!model)throw std::runtime_error("Cannot write model info");
             std::ofstream done(dir/".complete");done.close();
             if(!done)throw std::runtime_error("Cannot mark queue complete");
