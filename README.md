@@ -113,7 +113,7 @@ Run `bash survey_rasters.sh experiments/bitmap_inventory.tsv experiments/raster_
 
 ## Experimental word formatting classifier
 
-Current focus is VobSub (SD, PAL, HD and other resolutions); PGS deferred. Tesseract text recognition and independent italic classification are experimental, not integrated into final SRT output. RSReview now supports fit-to-window. rsalign can export conservatively aligned verified glyphs (48x48 raw bytes and labels.tsv); rejected entries are excluded, equal counts do not guarantee correct alignment.
+Current focus is VobSub (SD, PAL, HD and other resolutions); PGS deferred. Tesseract text recognition and independent italic classification now support experimental full-track SRT output (see latest section). RSReview now supports fit-to-window. rsalign can export conservatively aligned verified glyphs (48x48 raw bytes and labels.tsv); rejected entries are excluded, equal counts do not guarantee correct alignment.
 
 From repository root, using an existing rsgen dataset:
 
@@ -140,3 +140,14 @@ The word predictor supports `--review new_directory image.pam ...` after the mod
 ### Real-data fine-tuning (Test 105)
 
 The leading experimental formatting model is now local word_run_04/best.pt (epoch4), initialized from run03 with fresh Adam at .0001. Extract verified real word crops with experiments/rsrealwords review_directory new_output_directory (compile realwords.cpp with C++17 and pkg-config opencv4 tesseract). Current extractor uses scale2 and vertical-bar blacklist, exact line/word text agreement and verified formatting; mixed words skipped. Fine-tune with rswordtrain words_directory new_run_directory epochs --finetune model.pt original_split.tsv real_words_directory. Original synthetic validation split checked; each epoch uses all real samples and four times as many randomly selected synthetic training samples. Run04 used556 real samples and five epochs. Synthetic validation98.9629%; paired real evaluation showed six corrected formatting decisions and no observed regressions, three corrections on nonoverlapping images. Preserve run03. See SESSION.md for limitations and next steps.
+
+### First working full-track SRT pipeline (Test 116)
+
+Run04 is the playback baseline. Build rsdecode with make and rswordpredict using the compilation command above. With a confirmed VobSub track ordinal N:
+
+```sh
+./rsdecode --track N --export experiments/playback_01 input.mkv
+RS_OCR_SCALE=2 RS_OCR_BLACKLIST='|' RS_OCR_LINES=0 experiments/rswordpredict experiments/word_run_04/best.pt --srt experiments/playback_01 experiments/playback_01.srt
+```
+
+Use new export and output paths. The SRT mode consumes cues.tsv, preserves decoded timing to millisecond precision, and writes word-level italics. Multiple rectangles per cue are currently rejected; empty recognition gets an explicit placeholder. PGS remains deferred. Test116 processed 1029 PAL VobSub cues in 8.755s recognition time on CPU, with one empty cue and zero decoder/timing/export errors. Full episode playback found zero observed formatting or introduced timing errors, 36 reported text-error incidents. This is not exhaustive accuracy measurement. See SESSION.md. Block OCR remains default; optional line segmentation and simulated hybrid fallback are not adopted for playback.
