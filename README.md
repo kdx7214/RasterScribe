@@ -155,3 +155,20 @@ Use new export and output paths. The SRT mode consumes cues.tsv, preserves decod
 ### Second full-episode playback (Test 119)
 
 Unchanged Run04 baseline processed Haven S04E05 (NTSC720x480 VobSub) in 6.563s for 731 cues, nine empty, zero decoder/timing/export errors. Full playback found one confirmed false-positive italic word (a), no confirmed introduced timing errors and one unresolved original-track visibility discrepancy. Combined with Test116:1760 cues in15.318s recognition time, ten empty and one observed formatting error. Informal playback assessment, not exhaustive accuracy measurement. Use distinct export/SRT paths for each source to avoid stale outputs. See SESSION.md for error categories and next experiments.
+
+### Third playback and resumable training review (Tests 121–125)
+
+Battlestar Galactica (1978) S01E16 yielded 817 NTSC VobSub cues in 7.985s recognition wall time, one empty, two observed formatting errors, no reported timing errors. Combined three-episode baseline: 2577 cues, 23.303s recognition, 11 empty, three observed formatting errors. Informal playback, not exhaustive accuracy. Preserve Run04 and benchmark titles.
+
+New text-training direction: real verified and synthetic line-level samples, initially investigate Tesseract LSTM fine-tuning. Independent word formatting model remains unchanged. Preserve original raster and verified text.
+
+From repository root:
+
+```sh
+make -s rsreview
+bash prepare_training.sh --plan
+time bash prepare_training.sh
+./rsreview
+```
+
+The local inventory, decoder, compiled experiments/rswordpredict and word_run_04/best.pt are required. The selected 50 productions supply 80 videos and target 1000 captions in ten queues. Full-track PAM exports and generated review data remain local. Parameterless RSReview reads review_queues.txt beside the executable, resumes first unverified caption, displays aggregate progress and advances between queues. Explicit queue argument still supported. Existing queue list is preserved by preparation; inspect experiments/training_batch_01/queues.txt if necessary. Completed extraction/queue directories are reused; incomplete ones require inspection. Test122 compile and Test124 selection passed; Test125 extraction and managed review runtime pending. See SESSION.md for limitations and next steps.
