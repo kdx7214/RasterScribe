@@ -27,6 +27,29 @@ int main(int argc,char** argv){
                 }
                 boxaDestroy(&boxes);pixDestroy(&work);
             }
+            PIXA* parts=nullptr;
+            BOXA* raw=pixConnComp(pix,&parts,8);
+            if(!raw||!parts)throw std::runtime_error("Cannot extract components");
+            for(int j=0;j<boxaGetCount(raw);++j){
+                int x,y,w,h;
+                boxaGetBoxGeometry(raw,j,&x,&y,&w,&h);
+                if(w<8||h<8||w*4<h*3)continue;
+                PIX* part=pixaGetPix(parts,j,L_CLONE);
+                std::cout<<"Component "<<x<<','<<y<<" "<<w<<"x"<<h<<'\n';
+                for(int delta:{1,2,4}){
+                    BOXA* split=pixSplitComponentWithProfile(part,delta,delta,nullptr);
+                    std::cout<<"  delta="<<delta<<" pieces="<<(split?boxaGetCount(split):0);
+                    if(split)for(int k=0;k<boxaGetCount(split);++k){
+                        int a,b,c,d;
+                        boxaGetBoxGeometry(split,k,&a,&b,&c,&d);
+                        std::cout<<" ["<<x+a<<','<<y+b<<','<<c<<','<<d<<']';
+                    }
+                    std::cout<<'\n';
+                    boxaDestroy(&split);
+                }
+                pixDestroy(&part);
+            }
+            boxaDestroy(&raw);pixaDestroy(&parts);
             pixDestroy(&pix);
         }
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
