@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <cstdlib>
 namespace fs = std::filesystem;
 int main(int argc,char** argv){
     if(argc<3){std::cerr<<"Usage: rswordpredict model.pt [--review new_directory] image.pam ...\n";return 1;}
@@ -14,6 +15,15 @@ int main(int argc,char** argv){
     if(review && argc<5)return 1;
     tesseract::TessBaseAPI api;
     if(api.Init(nullptr,"eng",tesseract::OEM_LSTM_ONLY))return 1;
+    int small_scale=3;
+    if(const char* s=std::getenv("RS_OCR_SCALE")){
+        if(std::string(s)=="2")small_scale=2;
+        else if(std::string(s)!="3"){std::cerr<<"RS_OCR_SCALE must be 2 or 3\n";return 1;}
+    }
+    const char* blacklist=std::getenv("RS_OCR_BLACKLIST");
+    if(blacklist && !api.SetVariable("tessedit_char_blacklist",blacklist)){
+        std::cerr<<"Cannot set OCR blacklist\n";return 1;
+    }
     api.SetPageSegMode(tesseract::PSM_SINGLE_BLOCK);
     try{
         torch::set_num_threads(4);
@@ -30,7 +40,7 @@ int main(int argc,char** argv){
             std::string formatted;
             bool active=false, first=true;
             auto im=rs::read_pam(argv[i]);
-            int scale=im.h<60?3:1,pad=12;
+            int scale=im.h<60?small_scale:1,pad=12;
             cv::Mat ink(im.h,im.w,CV_8U,cv::Scalar(0));
             for(int y=0;y<im.h;++y)for(int x=0;x<im.w;++x){
                 auto p=&im.rgba[(size_t(y)*im.w+x)*4];
@@ -90,7 +100,7 @@ int main(int argc,char** argv){
         if(review){
             queue.close();if(!queue)throw std::runtime_error("Cannot close queue");
             std::ofstream model(dir/"model.txt");
-            model<<fs::absolute(argv[1]).string()<<"\nTesseract + word CNN\n";model.close();
+            model<<fs::absolute(argv[1]).string()<<"\nTesseract + word CNN\nsmall_scale="<<small_scale<<"\nblacklist="<<(blacklist?blacklist:"")<<"\n";model.close();
             if(!model)throw std::runtime_error("Cannot write model info");
             std::ofstream done(dir/".complete");done.close();
             if(!done)throw std::runtime_error("Cannot mark queue complete");
