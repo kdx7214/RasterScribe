@@ -46,23 +46,36 @@ while IFS=$'\t' read -r id title video track rest; do
     dest=$(printf '%s/source_%03d' "$root" "$row")
     count=20
     [[ $title != "Series: "* ]] || count=10
+    # Validate cached samples before reuse.
+    if [[ -f "$dest/samples.tsv" ]]; then
+        valid=1
+        [[ $(wc -l < "$dest/samples.tsv") == "$count" && $(sort -u "$dest/samples.tsv" | wc -l) == "$count" ]] || valid=0
+        while IFS= read -r sample; do
+            [[ "$sample" == "$dest/export/"*.pam && -f "$sample" ]] || valid=0
+        done < "$dest/samples.tsv"
+        if (( ! valid )); then
+            mv "$dest/samples.tsv" "$dest/samples.invalid.tsv"
+        fi
+    fi
     # Keep successful samples, and reserve all originally selected videos.
     if [[ ! -f "$dest/samples.tsv" ]]; then
         while :; do
-            if [[ ! -f "$dest/.complete" ]]; then
+            if [[ ! -f "$dest/.complete" && ! -f "$dest/.decoded" ]]; then
                 [[ ! -e "$dest" ]] || { echo "Incomplete extraction preserved: $dest" >&2; exit 1; }
                 mkdir "$dest"
                 printf '%s\t%s\t%s\n' "$title" "$video" "$track" > "$dest/source.tsv"
                 printf 'Extracting %s: %s\n' "$title" "$video"
                 ./rsdecode --track "$track" --export "$dest/export" "$video" > "$dest/decode.txt" 2> "$dest/decode.errors"
+                touch "$dest/.decoded"
             else
                 IFS=$'\t' read -r saved_title video track < "$dest/source.tsv"
                 [[ $saved_title == "$title" ]] || exit 1
             fi
-            awk -F '\t' '$1=="rect"{n[$2]++;p[$2]=$9} END{for(i in n)if(n[i]==1)print p[i]}' "$dest/export/cues.tsv" |
+            awk -F '\t' '$1=="rect"{n[$2]++;p[$2]=$10} END{for(i in n)if(n[i]==1)print p[i]}' "$dest/export/cues.tsv" |
                 sort -V > "$dest/eligible.txt"
             mapfile -t images < "$dest/eligible.txt"
             n=${#images[@]}
+            [[ $(sort -u "$dest/eligible.txt" | wc -l) == "$n" ]] || { echo "Duplicate eligible filenames: $dest" >&2; exit 1; }
             if (( n >= count )); then
                 : > "$dest/samples.tmp"
                 for ((i=0;i<count;i++)); do
