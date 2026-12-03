@@ -143,7 +143,7 @@ int main(int argc,char** argv){
         int count=0;
         for(int i=0;i<entries.size();++i){
             bool done=verified(i);count+=done;
-            list->item(i)->setText((done?QString("✓ "):QString("○ "))+QFileInfo(entries[i].path).fileName());
+            list->item(i)->setText((done?QString("✓ "):QString("○ "))+entries[i].id+" — "+QFileInfo(entries[i].path).fileName());
         }
         status->setText(QString("%1 of %2 verified").arg(count).arg(entries.size()));
     };
