@@ -36,6 +36,16 @@ int main(int argc,char** argv){
                     std::cout<<int(level)<<'\t'<<l<<'\t'<<t<<'\t'<<r<<'\t'<<b<<'\t'<<(label?label.get():"")<<'\n';
                 }while(it->Next(level));
             }
+            std::cout<<"FONT ATTRIBUTES\n";
+            std::unique_ptr<tesseract::ResultIterator> words(api.GetIterator());
+            if(words)do{
+                bool bold=false,italic=false,underlined=false,monospace=false,serif=false,smallcaps=false;
+                int size=0,id=-1;
+                const char* font=words->WordFontAttributes(&bold,&italic,&underlined,&monospace,&serif,&smallcaps,&size,&id);
+                std::unique_ptr<char[]> word(words->GetUTF8Text(tesseract::RIL_WORD));
+                std::cout<<"FONT\t"<<(word?word.get():"")<<"\titalic="<<italic<<"\tfont="<<(font?font:"(none)")<<"\tid="<<id<<'\n';
+            }while(words->Next(tesseract::RIL_WORD));
+            words.reset();
             api.Clear();
         }
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
