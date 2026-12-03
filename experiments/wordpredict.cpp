@@ -60,6 +60,14 @@ int main(int argc,char** argv){
     try{
         torch::set_num_threads(4);
         Net net;torch::load(net,argv[1]);net->eval();torch::NoGradGuard guard;
+        fs::path diagnostic;
+        std::ofstream diagnostic_index;
+        if(const char* v=std::getenv("RS_OCR_DIAGNOSTIC")){
+            diagnostic=v;
+            if(diagnostic.empty() || !fs::create_directory(diagnostic))throw std::runtime_error("Diagnostic directory must be new");
+            diagnostic_index.open(diagnostic/"inputs.tsv");
+            if(!diagnostic_index)throw std::runtime_error("Cannot write diagnostic index");
+        }
         fs::path dir;
         std::ofstream queue;
         if(review){
@@ -133,6 +141,7 @@ int main(int argc,char** argv){
                 }
             }else bands.emplace_back(0,im.h);
             std::cout<<"IMAGE\t"<<image<<'\n';
+            size_t band_id=0;
             for(const auto& band:bands){
             if(lines && !first){
                 if(active)formatted+="</i>";
@@ -142,6 +151,16 @@ int main(int argc,char** argv){
             cv::resize(ink.rowRange(band.first,band.second),input,cv::Size(),scale,scale,cv::INTER_NEAREST);
             cv::bitwise_not(input,input);
             cv::copyMakeBorder(input,input,pad,pad,pad,pad,cv::BORDER_CONSTANT,cv::Scalar(255));
+            if(!diagnostic.empty()){
+                auto name=std::to_string(i+1)+"_"+std::to_string(++band_id)+".pgm";
+                std::ofstream out(diagnostic/name,std::ios::binary);
+                out<<"P5\n"<<input.cols<<" "<<input.rows<<"\n255\n";
+                for(int y=0;y<input.rows;++y)out.write(reinterpret_cast<const char*>(input.ptr(y)),input.cols);
+                out.close();
+                if(!out)throw std::runtime_error("Cannot write diagnostic image");
+                diagnostic_index<<name<<'\t'<<fs::absolute(image).string()<<'\t'<<scale<<'\t'<<pad<<'\t'<<band.first<<'\t'<<band.second<<'\n';
+                if(!diagnostic_index)throw std::runtime_error("Cannot write diagnostic index");
+            }
             api.SetImage(input.data,input.cols,input.rows,1,input.step);
             api.SetSourceResolution(300);
             if(api.Recognize(nullptr))throw std::runtime_error("Recognition failed");
