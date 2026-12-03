@@ -39,14 +39,14 @@ class LineOcr {
             do {
                 std::unique_ptr<char[]> word(it->GetUTF8Text(tesseract::RIL_WORD));
                 float c=it->Confidence(tesseract::RIL_WORD);
-                if(word && *word && c>=0){sum+=c;++n;}
+                if(word && word[0] && c>=0){sum+=c;++n;}
             }while(it->Next(tesseract::RIL_WORD));
             if(n) r.confidence=sum/n;
             it->Begin();
             do {
                 std::unique_ptr<char[]> s(it->GetUTF8Text(tesseract::RIL_SYMBOL));
                 OcrSymbol g;
-                if(s && *s && it->BoundingBox(tesseract::RIL_SYMBOL,
+                if(s && s[0] && it->BoundingBox(tesseract::RIL_SYMBOL,
                     &g.x,&g.y,&g.right,&g.bottom)){
                     g.text=s.get();
                     g.confidence=it->Confidence(tesseract::RIL_SYMBOL);
