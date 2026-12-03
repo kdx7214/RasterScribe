@@ -128,3 +128,7 @@ experiments/rswordpredict experiments/word_run_01/best.pt image.pam
 ```
 
 Use new output directories; examples reference local datasets, not bundled files. Predictor reports OCR word, regular/italic decision and uncalibrated italic score. Mixed words are retained in extraction but not trained yet. No resume for experimental word trainer. See SESSION.md for measured results and current next steps.
+
+### Latest experimental formatting model
+
+The local leading candidate is `experiments/word_run_03/best.pt`, trained for ten epochs on `experiments/words_03` extracted from 50000 synthetic captions (seed47). Best synthetic validation 98.9257%; existing 60-caption VobSub development benchmark 344/344 formatting regions correct. This does not imply perfect OCR text or generalization. Preserve earlier models and evaluate independent titles before promotion. The model is not bundled or integrated into the main OCR pipeline. Use the predictor command above with the new model path. See SESSION.md for details.
