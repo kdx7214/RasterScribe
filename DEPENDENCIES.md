@@ -74,3 +74,7 @@ CPU LibTorch also successfully compiled and ran rstrain_smoke and rstrain on 202
 ## Optional training review GUI
 
 Qt6 Widgets 6.4.2 tested locally on Linux Mint 22.3; Qt5Widgets 5.15.13 also installed but not used. Build `make rsreview` via pkg-config Qt6Widgets, C++17 and handwritten Makefile. Ubuntu package guidance: `sudo apt install qt6-base-dev`. Qt is not required by core OCR, decoding or training. Qt Widgets is available under LGPLv3/GPL and commercial licensing options; verify applicable module and redistribution obligations before distributing binaries. DejaVu Sans Mono is the preferred local editor font (14pt); no font files bundled. Windows GUI build and minimum versions not established.
+
+## Experimental OCR and formatting tools
+
+Installed and tested locally: libtesseract-dev / tesseract-ocr-eng (5.3.4), libleptonica-dev (1.82.0), libopencv-dev (4.6.0). Build via pkg-config tesseract lept opencv4 as needed. Tesseract English LSTM tested for text and word boxes; font attributes unavailable in tested configuration. OpenCV used for image preprocessing and shear experiments. CPU LibTorch 2.7.1 also used for independent word formatting CNN. No Python or CMake. These are experimental dependencies, not finalized distribution requirements. Paddle ONNX model could not load with installed OpenCV; ONNX Runtime acquisition unsuccessful, deferred. Review third-party licensing before distribution.
