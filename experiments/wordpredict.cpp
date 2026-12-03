@@ -60,7 +60,7 @@ int main(int argc,char** argv){
                 auto prob=net->forward(pixels(crop).unsqueeze(0)).softmax(1);
                 double italic=prob[0][1].item<double>();
                 std::unique_ptr<char[]> label(it->GetUTF8Text(tesseract::RIL_WORD));
-                if(review && label && *label){
+                if(review && label && label[0]){
                     bool newline=!first && it->IsAtBeginningOf(tesseract::RIL_TEXTLINE);
                     if(newline){
                         if(active)formatted+="</i>";
