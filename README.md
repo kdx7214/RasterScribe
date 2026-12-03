@@ -110,3 +110,21 @@ Run `bash scan_bitmap_subs.sh /mnt/disk3` to recursively discover bitmap subtitl
 Run `bash collect_rasters.sh source_directory output_directory [episode_limit] [language]` to collect full episode tracks (defaults: five episodes, eng; use all for all languages). Each track has source.txt, export/, raster.txt and a .complete marker. Build `make rsfontdiag`; run `./rsfontdiag --raster export_directory` for raster statistics. The decoder also accepts `--max-cues N` for consecutive opening-cue surveys; VobSub and PGS limited extraction tested. Full-track decoding remains the default.
 
 Run `bash survey_rasters.sh experiments/bitmap_inventory.tsv experiments/raster_survey_02 50` for a bounded title/category survey with frozen selection and per-track completion markers. The revised balanced selection has not yet been tested. `rsfontdiag --raster` also reports alpha/luminance bins, threshold densities and horizontal/vertical foreground runs. `RS_SD_THRESHOLD` optionally changes SD rendering threshold (32–255, default128); attempts.tsv and render_settings.txt record generation provenance. Threshold experiments are paused in favor of verified real data.
+
+## Experimental word formatting classifier
+
+Current focus is VobSub (SD, PAL, HD and other resolutions); PGS deferred. Tesseract text recognition and independent italic classification are experimental, not integrated into final SRT output. RSReview now supports fit-to-window. rsalign can export conservatively aligned verified glyphs (48x48 raw bytes and labels.tsv); rejected entries are excluded, equal counts do not guarantee correct alignment.
+
+From repository root, using an existing rsgen dataset:
+
+```sh
+g++ -std=c++17 -O2 experiments/words.cpp -o experiments/rswords
+experiments/rswords experiments/synthetic_11 experiments/words_01
+TORCH="$HOME/libraries/libtorch"
+g++ -std=c++17 -O2 experiments/wordtrain.cpp -I"$TORCH/include" -I"$TORCH/include/torch/csrc/api/include" -L"$TORCH/lib" -Wl,-rpath,"$TORCH/lib" -ltorch -ltorch_cpu -lc10 -pthread -o experiments/rswordtrain
+experiments/rswordtrain experiments/words_01 experiments/word_run_01 10
+g++ -std=c++17 -O2 experiments/wordpredict.cpp -I"$TORCH/include" -I"$TORCH/include/torch/csrc/api/include" -L"$TORCH/lib" -Wl,-rpath,"$TORCH/lib" -ltorch -ltorch_cpu -lc10 -pthread $(pkg-config --cflags --libs opencv4 tesseract) -o experiments/rswordpredict
+experiments/rswordpredict experiments/word_run_01/best.pt image.pam
+```
+
+Use new output directories; examples reference local datasets, not bundled files. Predictor reports OCR word, regular/italic decision and uncalibrated italic score. Mixed words are retained in extraction but not trained yet. No resume for experimental word trainer. See SESSION.md for measured results and current next steps.
