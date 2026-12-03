@@ -47,7 +47,6 @@ cmake-build-*/
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
-Makefile
 install_manifest.txt
 compile_commands.json
 
@@ -66,3 +65,18 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# Local RasterScribe experiments: retain source, not generated data.
+/experiments/*
+!/experiments/*.cpp
+!/experiments/*.h
+!/experiments/Makefile
+/rsdecode
+/rsgen
+/rsfontdiag
+/rsrecognize
+/rsreview
+/rsalign
+/rstrain
+/rstrain_smoke
+/rstorch_test
