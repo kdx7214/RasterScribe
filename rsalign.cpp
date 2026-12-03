@@ -8,6 +8,7 @@
 #include <locale>
 #include <stdexcept>
 #include <set>
+#include <algorithm>
 
 namespace fs=std::filesystem;
 struct Character { char32_t cp; bool italic; };
@@ -77,10 +78,14 @@ int main(int argc,char** argv){
                 }
                 if(!n||pos!=o.size()||fs::file_size(dir/(id+".glyphs.bin"))!=n*2304)
                     throw std::runtime_error("Glyph count or binary size mismatch");
-                if(o.size()!=v.size())throw std::runtime_error("Text length changed");
+                auto stripSpaces=[](Text& text){
+                    text.erase(std::remove_if(text.begin(),text.end(),[](const Character& ch){return ch.cp==U' ';}),text.end());
+                };
+                stripSpaces(o);stripSpaces(v);
+                if(o.size()!=v.size())throw std::runtime_error("Nonspace text length changed");
                 for(size_t i=0;i<o.size();++i)
-                    if((whitespace(o[i].cp)||whitespace(v[i].cp))&&o[i].cp!=v[i].cp)
-                        throw std::runtime_error("Whitespace structure changed");
+                    if((o[i].cp==U'\n'||v[i].cp==U'\n')&&o[i].cp!=v[i].cp)
+                        throw std::runtime_error("Line structure changed");
                 if(argc==3){
                     auto bytes=read(dir/(id+".glyphs.bin"));
                     if(bytes.size()!=n*2304)throw std::runtime_error("Binary read size mismatch");
