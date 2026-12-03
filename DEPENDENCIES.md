@@ -67,7 +67,7 @@ unzip libtorch-2.7.1-cpu.zip
 
 From the repository, run `make rstorch_test && ./rstorch_test`. Override LIBTORCH_DIR if needed. The Makefile uses C++17, the C++11 ABI and an embedded runtime library path. Verified 2026-12-02 with GCC 13.3.0: gradient check passed, initial loss 10.0235, final loss 4.88853e-13. No warnings reported. Do not commit library binaries.
 
-Development hardware: Ryzen 7 9800X3D (8 cores/16 threads), 32 GB RAM, Radeon RX 9070 XT (16 GB VRAM), kernel 7.0.0-44-generic. Distribution rocminfo 5.7.1 fails to recognize the GPU; user reports successful GPU computation in HeHawk with Parakeet and speaker diarization. GPU-enabled LibTorch and ROCm compatibility remain unverified. Preserve the working HeHawk environment; CPU baseline first.
+Development hardware: Ryzen 7 9800X3D (8 cores/16 threads), 32 GB RAM, Radeon RX 9070 XT (16 GB VRAM), kernel 7.0.0-44-generic. Distribution rocminfo 5.7.1 fails to recognize the GPU; No working GPU compute environment is currently established. GPU-enabled LibTorch and ROCm compatibility remain unverified. CPU baseline first; AMD AMF update pending, not installed during Tests 68–74.
 
 CPU LibTorch also successfully compiled and ran rstrain_smoke and rstrain on 2026-12-02, including model/optimizer checkpoint serialization and mid-epoch continuation. No new dependency adopted. Inference runtime and GPU support remain undecided.
 
