@@ -9,7 +9,9 @@
 struct Sample{std::string image,caption;int label;torch::Tensor pixels;};
 int main(int argc,char** argv){
     try{
-        if(argc!=4)throw std::runtime_error("Usage: rswordtrain words_directory new_run_directory epochs");
+        if(argc!=4 && argc!=8)throw std::runtime_error("Usage: rswordtrain words_directory new_run_directory epochs [--finetune model.pt original_split.tsv real_words_directory]");
+        bool fine=argc==8;
+        if(fine && std::string(argv[4])!="--finetune")throw std::runtime_error("Invalid option");
         int epochs=std::stoi(argv[3]);
         if(epochs<1)throw std::runtime_error("Invalid epochs");
         torch::manual_seed(42);torch::set_num_threads(4);
@@ -42,14 +44,45 @@ int main(int argc,char** argv){
             ++(v?vc:tc)[samples[i].label];
         }
         if(train.empty()||val.empty()||!tc[0]||!tc[1]||!vc[0]||!vc[1])throw std::runtime_error("Invalid split");
+        if(fine){
+            std::ifstream old(argv[6]);std::string line;
+            if(!std::getline(old,line)||line!="image\tcaption\tsplit\titalic")throw std::runtime_error("Invalid original split");
+            for(const auto& sample:samples){
+                std::string expected=sample.image+"\t"+sample.caption+"\t"+(held.count(sample.caption)?"validation":"train")+"\t"+std::to_string(sample.label);
+                if(!std::getline(old,line)||line!=expected)throw std::runtime_error("Original split mismatch");
+            }
+            if(std::getline(old,line)||old.bad())throw std::runtime_error("Original split mismatch");
+        }
         if(!std::filesystem::create_directory(dst))throw std::runtime_error("Run directory must be new");
         std::ofstream split(dst+"/split.tsv");
         split<<"image\tcaption\tsplit\titalic\n";
         for(const auto& s:samples)split<<s.image<<'\t'<<s.caption<<'\t'<<(held.count(s.caption)?"validation":"train")<<'\t'<<s.label<<'\n';
         split.close();if(!split)throw std::runtime_error("Split write failed");
         std::cout<<"Train regular="<<tc[0]<<" italic="<<tc[1]<<" validation regular="<<vc[0]<<" italic="<<vc[1]<<std::endl;
+        std::vector<size_t> synthetic=train,real;
+        if(fine){
+            std::string root=argv[7];
+            std::ifstream ri(root+"/words.tsv");
+            if(!std::getline(ri,row)||row!="image\tcaption\tfont_id\titalic_font_id\tprofile\tformat\tfirst_index\tlast_index")throw std::runtime_error("Invalid real manifest");
+            int rc[2]={};
+            while(std::getline(ri,row)){
+                std::istringstream ss(row);
+                std::string image,caption,font,italic_font,profile,format,first,last,extra;
+                if(!(ss>>image>>caption>>font>>italic_font>>profile>>format>>first>>last)||(ss>>extra))throw std::runtime_error("Invalid real row");
+                if(format=="mixed")continue;
+                if(format!="regular"&&format!="italic")throw std::runtime_error("Invalid real format");
+                real.push_back(samples.size());++rc[format=="italic"];
+                samples.push_back({image,caption,format=="italic",pixels(rs::read_pam(root+"/"+image))});
+            }
+            if(ri.bad()||!rc[0]||!rc[1]||synthetic.size()<4*real.size())throw std::runtime_error("Insufficient replay data");
+            std::cout<<"Real regular="<<rc[0]<<" italic="<<rc[1]<<" synthetic replay per epoch="<<4*real.size()<<std::endl;
+            std::ofstream settings(dst+"/finetune.txt");
+            settings<<argv[5]<<'\n'<<argv[6]<<'\n'<<root<<"\nlearning_rate=0.0001\nreal_fraction=0.2\n";
+            settings.close();if(!settings)throw std::runtime_error("Settings write failed");
+        }
         Net net;
-        torch::optim::Adam opt(net->parameters(),torch::optim::AdamOptions(0.001));
+        if(fine)torch::load(net,argv[5]);
+        torch::optim::Adam opt(net->parameters(),torch::optim::AdamOptions(fine?0.0001:0.001));
         auto batch=[&](const std::vector<size_t>& ids,size_t a){
             std::vector<torch::Tensor> x;std::vector<int64_t> y;
             for(size_t j=a;j<std::min(a+32,ids.size());++j){
@@ -59,6 +92,11 @@ int main(int argc,char** argv){
         };
         double best=-1;
         for(int e=1;e<=epochs;++e){
+            if(fine){
+                std::shuffle(synthetic.begin(),synthetic.end(),rng);
+                train=real;
+                train.insert(train.end(),synthetic.begin(),synthetic.begin()+4*real.size());
+            }
             net->train();std::shuffle(train.begin(),train.end(),rng);
             double loss=0;
             for(size_t a=0;a<train.size();a+=32){
