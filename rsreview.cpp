@@ -139,13 +139,25 @@ int main(int argc,char** argv){
         result=QString::fromUtf8(f.readAll());return f.error()==QFile::NoError;
     };
     auto verified=[&](int i){return queue.exists(entries[i].id+".verified.txt");};
+    QStringList managedQueues;
+    QVector<QVector<Entry>> managedEntries;
+    int managedIndex=-1;
     auto progress=[&](){
         int count=0;
         for(int i=0;i<entries.size();++i){
             bool done=verified(i);count+=done;
             list->item(i)->setText((done?QString("✓ "):QString("○ "))+entries[i].id+" — "+QFileInfo(entries[i].path).fileName());
         }
-        status->setText(QString("%1 of %2 verified").arg(count).arg(entries.size()));
+        QString message=QString("%1 of %2 verified").arg(count).arg(entries.size());
+        if(managedIndex>=0){
+            int total=0,done=0;
+            for(int q=0;q<managedQueues.size();++q){
+                QDir dir(managedQueues[q]);
+                for(const auto& e:managedEntries[q]){++total;done+=dir.exists(e.id+".verified.txt");}
+            }
+            message=QString("Queue %1 of %2 — ").arg(managedIndex+1).arg(managedQueues.size())+message+QString(" — Overall: %1 of %2 verified").arg(done).arg(total);
+        }
+        status->setText(message);
     };
     auto discard=[&](){
         return current<0||contents()==loaded||QMessageBox::question(&window,"Unsaved edits","Discard unsaved edits?")==QMessageBox::Yes;
@@ -164,35 +176,77 @@ int main(int argc,char** argv){
         QSignalBlocker block(list);list->setCurrentRow(i);
         save->setEnabled(true);return true;
     };
-    auto openQueue=[&](const QString& dir){
+    auto readQueue=[&](const QString& dir,QVector<Entry>& next){
         QDir candidate(dir);QString raw;
         if(!candidate.exists(".complete")||!read(candidate.filePath("queue.tsv"),raw)){
-            QMessageBox::warning(&window,"Review","Not a complete review queue.");return;
+            QMessageBox::warning(&window,"Review","Not a complete review queue: "+dir);return false;
         }
-        QVector<Entry> next;QSet<QString> ids;
+        QSet<QString> ids;
         for(const auto& line:raw.split('\n',Qt::SkipEmptyParts)){
             auto fields=line.split('\t');
             if(fields.size()!=2||!QRegularExpression("^[0-9]+$").match(fields[0]).hasMatch()||ids.contains(fields[0])){
-                QMessageBox::warning(&window,"Review","Invalid review list.");return;
+                QMessageBox::warning(&window,"Review","Invalid review list: "+dir);return false;
             }
             ids.insert(fields[0]);next.push_back({fields[0],fields[1]});
         }
-        if(next.isEmpty()||!discard())return;
-        queue=candidate;entries=next;current=-1;
+        if(next.isEmpty()){QMessageBox::warning(&window,"Review","Empty review queue: "+dir);return false;}
+        return true;
+    };
+    auto openQueue=[&](const QString& dir,const QVector<Entry>& next,int index,int start){
+        if(!discard())return false;
+        managedIndex=index;
+        queue=QDir(dir);entries=next;current=-1;
+        original=QImage();image->clear();visual->clear();markup->clear();
         {QSignalBlocker block(list);list->clear();for(const auto& e:entries)list->addItem(e.id);}
         save->setEnabled(false);progress();
-        select(0);
+        return select(start);
     };
+    auto resume=[&](){
+        for(int q=0;q<managedQueues.size();++q){
+            QDir dir(managedQueues[q]);
+            for(int i=0;i<managedEntries[q].size();++i){
+                if(!dir.exists(managedEntries[q][i].id+".verified.txt")){
+                    if(managedIndex==q&&queue.absolutePath()==managedQueues[q])select(i);
+                    else openQueue(managedQueues[q],managedEntries[q],q,i);
+                    return;
+                }
+            }
+        }
+        QMessageBox::information(&window,"Review","All listed queues are verified.");
+        window.close();
+    };
+    auto* continueButton=new QPushButton("Resume queues");
+    controls->insertWidget(1,continueButton);
+    auto startManaged=[&](){
+        if(!discard())return;
+        QString path=QDir(QCoreApplication::applicationDirPath()).filePath("review_queues.txt");
+        QString raw;
+        if(!read(path,raw)){QMessageBox::warning(&window,"Review","Cannot read queue list: "+path);return;}
+        QStringList paths;QVector<QVector<Entry>> all;QSet<QString> seen;
+        QDir base=QFileInfo(path).absoluteDir();
+        for(auto line:raw.split('\n')){
+            line=line.trimmed();if(line.isEmpty()||line.startsWith('#'))continue;
+            QString dir=QFileInfo(base.absoluteFilePath(line)).canonicalFilePath();
+            if(dir.isEmpty()||seen.contains(dir)){QMessageBox::warning(&window,"Review","Missing or duplicate queue: "+line);return;}
+            QVector<Entry> next;if(!readQueue(dir,next))return;
+            seen.insert(dir);paths.append(dir);all.append(next);
+        }
+        if(paths.isEmpty()){QMessageBox::warning(&window,"Review","Queue list is empty: "+path);return;}
+        managedQueues=paths;managedEntries=all;managedIndex=-1;
+        loaded=contents();resume();
+    };
+    QObject::connect(continueButton,&QPushButton::clicked,&window,startManaged);
     open->setText("Open review list...");
     QObject::connect(open,&QPushButton::clicked,&window,[&](){
         auto dir=QFileDialog::getExistingDirectory(&window,"Open review queue");
-        if(!dir.isEmpty())openQueue(dir);
+        if(!dir.isEmpty()){QVector<Entry> next;if(readQueue(dir,next))openQueue(dir,next,-1,0);}
     });
     QObject::connect(list,&QListWidget::currentRowChanged,&window,[&](int i){
         if(i==current)return;
         if(!discard()||!select(i)){QSignalBlocker block(list);list->setCurrentRow(current);}
     });
     auto advance=[&](){
+        if(managedIndex>=0){resume();return;}
         if(current+1<entries.size())select(current+1);
         else window.close();
     };
@@ -216,10 +270,11 @@ int main(int argc,char** argv){
     QObject::connect(saveKey,&QShortcut::activated,&window,saveCurrent);
     if(argc>1){
         QString path=QString::fromLocal8Bit(argv[1]);
-        if(QFileInfo(path).isDir())openQueue(path);else load(path);
+        if(QFileInfo(path).isDir()){QVector<Entry> next;if(readQueue(path,next))openQueue(path,next,-1,0);}else load(path);
     }
     window.canClose=discard;
     window.resize(1050,650);window.show();
+    if(argc==1)QTimer::singleShot(0,&window,startManaged);
     int result=app.exec();
     scroll->resized={};
     return result;
