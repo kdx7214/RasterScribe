@@ -44,29 +44,58 @@ row=0
 while IFS=$'\t' read -r id title video track rest; do
     row=$((row+1))
     dest=$(printf '%s/source_%03d' "$root" "$row")
-    if [[ ! -f "$dest/.complete" ]]; then
-        [[ ! -e "$dest" ]] || { echo "Incomplete extraction preserved: $dest" >&2; exit 1; }
-        mkdir "$dest"
-        printf '%s\t%s\t%s\n' "$title" "$video" "$track" > "$dest/source.tsv"
-        printf 'Extracting %s: %s\n' "$title" "$video"
-        ./rsdecode --track "$track" --export "$dest/export" "$video" > "$dest/decode.txt" 2> "$dest/decode.errors"
-        touch "$dest/.complete"
-    fi
     count=20
     [[ $title != "Series: "* ]] || count=10
+    # Keep successful samples, and reserve all originally selected videos.
     if [[ ! -f "$dest/samples.tsv" ]]; then
-        # Single-rectangle cues only; sample across the full track.
-        awk -F '\t' '$1=="rect"{n[$2]++;p[$2]=$9} END{for(i in n)if(n[i]==1)print p[i]}' "$dest/export/cues.tsv" |
-            sort -V > "$dest/eligible.txt"
-        mapfile -t images < "$dest/eligible.txt"
-        n=${#images[@]}
-        (( n >= count )) || { echo "Too few eligible captions: $dest" >&2; exit 1; }
-        : > "$dest/samples.tmp"
-        for ((i=0;i<count;i++)); do
-            j=$(( (2*i+1)*n/(2*count) ))
-            printf '%s\n' "$dest/export/${images[j]}" >> "$dest/samples.tmp"
+        while :; do
+            if [[ ! -f "$dest/.complete" ]]; then
+                [[ ! -e "$dest" ]] || { echo "Incomplete extraction preserved: $dest" >&2; exit 1; }
+                mkdir "$dest"
+                printf '%s\t%s\t%s\n' "$title" "$video" "$track" > "$dest/source.tsv"
+                printf 'Extracting %s: %s\n' "$title" "$video"
+                ./rsdecode --track "$track" --export "$dest/export" "$video" > "$dest/decode.txt" 2> "$dest/decode.errors"
+            else
+                IFS=$'\t' read -r saved_title video track < "$dest/source.tsv"
+                [[ $saved_title == "$title" ]] || exit 1
+            fi
+            awk -F '\t' '$1=="rect"{n[$2]++;p[$2]=$9} END{for(i in n)if(n[i]==1)print p[i]}' "$dest/export/cues.tsv" |
+                sort -V > "$dest/eligible.txt"
+            mapfile -t images < "$dest/eligible.txt"
+            n=${#images[@]}
+            if (( n >= count )); then
+                : > "$dest/samples.tmp"
+                for ((i=0;i<count;i++)); do
+                    j=$(( (2*i+1)*n/(2*count) ))
+                    [[ -f "$dest/export/${images[j]}" ]] || exit 1
+                    printf '%s\n' "$dest/export/${images[j]}" >> "$dest/samples.tmp"
+                done
+                mv "$dest/samples.tmp" "$dest/samples.tsv"
+                touch "$dest/.complete"
+                break
+            fi
+            echo "Too few eligible captions ($n): $video" >&2
+            rm -f "$dest/.complete"
+            mkdir -p "$root/rejected"
+            rejected=$(mktemp -d "$root/rejected/source_${row}_XXXXXX")
+            mv "$dest" "$rejected/attempt"
+            replacement=""
+            while IFS=$'\t' read -r cid ctitle candidate ctrack extra; do
+                [[ $cid == "$id" ]] || continue
+                if awk -F '\t' -v p="$candidate" '$3==p{found=1} END{exit !found}' "$root/selection.tsv"; then continue; fi
+                used=0
+                for record in "$root"/source_*/source.tsv "$root"/rejected/*/attempt/source.tsv; do
+                    [[ -f "$record" ]] || continue
+                    if awk -F '\t' -v p="$candidate" '$2==p{found=1} END{exit !found}' "$record"; then used=1; break; fi
+                done
+                (( used == 0 )) || continue
+                replacement="$candidate"
+                track="$ctrack"
+                break
+            done < "$root/candidates.tsv"
+            [[ -n "$replacement" ]] || { echo "No unused replacement for $title" >&2; exit 1; }
+            video="$replacement"
         done
-        mv "$dest/samples.tmp" "$dest/samples.tsv"
     fi
     q=$(( (id-1)%10+1 ))
     buckets[q]+="$(cat "$dest/samples.tsv")"$'\n'
