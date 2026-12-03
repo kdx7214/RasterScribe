@@ -44,8 +44,11 @@ int main(int argc, char **argv) {
             sd_threshold=unsigned(n);
         } catch(...) {std::cerr<<"RS_SD_THRESHOLD must be 32..255\n";return 1;}
     }
+    const bool targeted=std::getenv("RS_TARGETED_CORPUS")!=nullptr;
+    if(targeted && argc!=5) {std::cerr<<"RS_TARGETED_CORPUS requires a corpus file\n";return 1;}
     const std::u32string alphabet=U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,?!'-:[]";
     const std::u32string extra=U"ÀÁÂÄÆÇÈÉÊËÌÍÎÏÑÒÓÔÖŒÙÚÛÜŸßàáâäæçèéêëìíîïñòóôöœùúûüÿ¿¡«»’“”–—…♪♫()\";/\\&%+=#@*$€£";
+    const std::u32string supplemental=U"♩♬‘‐|~_<>{}•¢¥©®™§°ẞ";
     std::wstring_convert<std::codecvt_utf8<char32_t>,char32_t> utf8;
     std::vector<std::u32string> corpus;
     if (argc==5) {
@@ -59,7 +62,7 @@ int main(int argc, char **argv) {
             try {
                 auto t=utf8.from_bytes(row);
                 if (utf8.converted()!=row.size() || t.empty() || t.size()>80 ||
-                    t.find_first_not_of(alphabet+extra+U" ")!=std::u32string::npos ||
+                    t.find_first_not_of(alphabet+extra+(targeted?supplemental:U"")+U" ")!=std::u32string::npos ||
                     t.find_first_not_of(U" ")==std::u32string::npos) {++rejected;continue;}
                 corpus.push_back(std::move(t));
             } catch (const std::range_error &) {++rejected;}
@@ -138,6 +141,7 @@ int main(int argc, char **argv) {
     std::string dir=argv[1];
     std::ofstream settings(dir+"/render_settings.txt");
     settings<<"sd_threshold="<<sd_threshold<<'\n';
+    if(targeted) settings<<"targeted_corpus=1\n";
     settings.close();
     if(!settings)return 1;
     std::ofstream attempts(dir+"/attempts.tsv");
@@ -163,7 +167,7 @@ int main(int argc, char **argv) {
         std::string mask;
         std::string source;
         unsigned category=pick(100);
-        unsigned kind=category<10?4:category<25?5:pick(corpus.empty()?3:4);
+        unsigned kind=targeted?3:category<10?4:category<25?5:pick(corpus.empty()?3:4);
         if (kind==5) {
             source="ambiguity";
             const std::vector<std::u32string> samples={
@@ -186,7 +190,7 @@ int main(int argc, char **argv) {
                 default: text=phrase+U"\n"+note;break;
             }
         } else if (kind==3) {
-            text=corpus[pick(corpus.size())];source="corpus";
+            text=corpus[pick(corpus.size())];source=targeted?"targeted":"corpus";
         } else if (kind==2) {
             source="invented";
             const std::u32string consonants=U"bcd fghjklmnprstvwxyz";
@@ -215,7 +219,7 @@ int main(int argc, char **argv) {
         unsigned wanted=pick(100);
         wanted=wanted<40?1:wanted<85?2:3;
         // Split at existing spaces where possible; otherwise split random text.
-        for (unsigned k=1;source!="music" && k<wanted;++k) {
+        for (unsigned k=1;source!="music" && !targeted && k<wanted;++k) {
             size_t start=text.find_last_of(U'\n');
             start=start==std::u32string::npos?0:start+1;
             size_t remaining=text.size()-start;
