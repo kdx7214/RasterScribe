@@ -8,11 +8,38 @@
 #include <filesystem>
 #include <fstream>
 #include <cstdlib>
+#include <map>
+#include <sstream>
+#include <iomanip>
+#include <vector>
+#include <cstdint>
 namespace fs = std::filesystem;
+struct Cue { int64_t start=-1,end=-1; std::string image; };
+static std::string stamp(int64_t us){
+    int64_t ms=us/1000;
+    std::ostringstream o;
+    o<<std::setfill('0')<<std::setw(2)<<ms/3600000<<':'
+     <<std::setw(2)<<(ms/60000)%60<<':'<<std::setw(2)<<(ms/1000)%60
+     <<','<<std::setw(3)<<ms%1000;
+    return o.str();
+}
+static bool music_only(const std::string& s){
+    size_t i=0;
+    while(i<s.size()){
+        bool found=false;
+        for(const char* note:{"♪","♫","♩","♬"}){
+            std::string n(note);
+            if(s.compare(i,n.size(),n)==0){i+=n.size();found=true;break;}
+        }
+        if(!found)return false;
+    }
+    return i!=0;
+}
 int main(int argc,char** argv){
-    if(argc<3){std::cerr<<"Usage: rswordpredict model.pt [--review new_directory] image.pam ...\n";return 1;}
+    if(argc<3){std::cerr<<"Usage: rswordpredict model.pt [--review new_directory] image.pam ... | model.pt --srt export_directory output.srt\n";return 1;}
     bool review=std::string(argv[2])=="--review";
-    if(review && argc<5)return 1;
+    bool srt=std::string(argv[2])=="--srt";
+    if((review && argc<5)||(srt && argc!=5))return 1;
     tesseract::TessBaseAPI api;
     if(api.Init(nullptr,"eng",tesseract::OEM_LSTM_ONLY))return 1;
     int small_scale=3;
@@ -41,10 +68,47 @@ int main(int argc,char** argv){
             queue.open(dir/"queue.tsv");
             if(!queue)throw std::runtime_error("Cannot write queue");
         }
-        for(int i=review?4:2;i<argc;++i){
+        std::vector<std::string> images;
+        std::vector<Cue> timed;
+        std::ostringstream subtitles;
+        unsigned empty=0;
+        if(srt){
+            if(fs::exists(argv[4]))throw std::runtime_error("SRT output already exists");
+            std::ifstream manifest(fs::path(argv[3])/"cues.tsv");
+            if(!manifest)throw std::runtime_error("Cannot open cues.tsv");
+            std::map<unsigned,Cue> cues;
+            std::string row;
+            while(std::getline(manifest,row)){
+                std::istringstream in(row);
+                std::string kind; unsigned id;
+                if(!(in>>kind>>id)||!id)throw std::runtime_error("Invalid manifest row");
+                auto& c=cues[id];
+                if(kind=="cue"){
+                    if(c.start!=-1 || !(in>>c.start>>c.end) || c.start<0 || c.end/1000<=c.start/1000)
+                        throw std::runtime_error("Invalid cue timing: "+std::to_string(id));
+                }else if(kind=="rect"){
+                    int index,cw,ch,x,y,w,h;std::string name;
+                    if(!(in>>index>>cw>>ch>>x>>y>>w>>h>>name)||index!=0||!c.image.empty())
+                        throw std::runtime_error("Multiple or invalid rectangles in cue "+std::to_string(id));
+                    if(fs::path(name).filename()!=fs::path(name))throw std::runtime_error("Invalid raster filename");
+                    c.image=(fs::path(argv[3])/name).string();
+                }else throw std::runtime_error("Unknown manifest row");
+            }
+            if(cues.empty())throw std::runtime_error("No cues in manifest");
+            for(const auto& entry:cues){
+                const auto& c=entry.second;
+                if(entry.first!=timed.size()+1||c.start<0||c.image.empty())
+                    throw std::runtime_error("Incomplete cue manifest");
+                timed.push_back(c);images.push_back(c.image);
+            }
+            if(!std::is_sorted(timed.begin(),timed.end(),[](const Cue& a,const Cue& b){return a.start<b.start;}))
+                throw std::runtime_error("Cue timestamps out of order");
+        }else for(int i=review?4:2;i<argc;++i)images.emplace_back(argv[i]);
+        for(size_t i=0;i<images.size();++i){
+            const auto& image=images[i];
             std::string formatted;
             bool active=false, first=true;
-            auto im=rs::read_pam(argv[i]);
+            auto im=rs::read_pam(image);
             int scale=im.h<60?small_scale:1,pad=12;
             cv::Mat ink(im.h,im.w,CV_8U,cv::Scalar(0));
             for(int y=0;y<im.h;++y)for(int x=0;x<im.w;++x){
@@ -68,7 +132,7 @@ int main(int argc,char** argv){
                     bands.emplace_back(start,y);
                 }
             }else bands.emplace_back(0,im.h);
-            std::cout<<"IMAGE\t"<<argv[i]<<'\n';
+            std::cout<<"IMAGE\t"<<image<<'\n';
             for(const auto& band:bands){
             if(lines && !first){
                 if(active)formatted+="</i>";
@@ -97,7 +161,8 @@ int main(int argc,char** argv){
                 auto prob=net->forward(pixels(crop).unsqueeze(0)).softmax(1);
                 double italic=prob[0][1].item<double>();
                 std::unique_ptr<char[]> label(it->GetUTF8Text(tesseract::RIL_WORD));
-                if(review && label && label[0]){
+                if(srt && label && music_only(label.get()))italic=0;
+                if((review || srt) && label && label[0]){
                     bool newline=!first && it->IsAtBeginningOf(tesseract::RIL_TEXTLINE);
                     if(newline){
                         if(active)formatted+="</i>";
@@ -113,17 +178,28 @@ int main(int argc,char** argv){
             }while(it->Next(tesseract::RIL_WORD));
             it.reset();api.Clear();
             }
+            if(srt){
+                if(active)formatted+="</i>";
+                if(formatted.empty()){++empty;formatted="[OCR unreadable]";std::cerr<<"Empty OCR cue "<<i+1<<'\n';}
+                subtitles<<i+1<<'\n'<<stamp(timed[i].start)<<" --> "<<stamp(timed[i].end)<<'\n'<<formatted<<"\n\n";
+            }
             if(review){
                 if(active)formatted+="</i>";
-                auto name=fs::absolute(argv[i]).string();
+                auto name=fs::absolute(image).string();
                 if(name.find_first_of("\t\r\n")!=std::string::npos)throw std::runtime_error("Invalid image path");
-                int id=i-3;
+                size_t id=i+1;
                 std::ofstream out(dir/(std::to_string(id)+".ocr.txt"));
                 out<<formatted<<'\n';out.close();
                 if(!out)throw std::runtime_error("Cannot write OCR text");
                 queue<<id<<'\t'<<name<<'\n';
                 if(!queue)throw std::runtime_error("Cannot write queue");
             }
+        }
+        if(srt){
+            std::ofstream out(argv[4],std::ios::binary);
+            out<<subtitles.str();out.close();
+            if(!out)throw std::runtime_error("Cannot write SRT");
+            std::cerr<<"SRT cues="<<timed.size()<<" empty="<<empty<<'\n';
         }
         if(review){
             queue.close();if(!queue)throw std::runtime_error("Cannot close queue");
