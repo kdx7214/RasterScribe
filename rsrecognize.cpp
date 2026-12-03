@@ -6,6 +6,7 @@
 #include <set>
 #include <codecvt>
 #include <locale>
+#include <cstdlib>
 namespace fs=std::filesystem;
 struct Component {
     int x,y,right,bottom;
@@ -59,6 +60,38 @@ static std::vector<Component> components(const rs::Image& im,int top,int bottom)
             b.pixels.insert(b.pixels.end(),a.pixels.begin(),a.pixels.end());a.pixels.clear();
         }
     }
+    // Experimental lower-dot and vertically paired punctuation attachment.
+    if(const char* mode=std::getenv("RS_PUNCT_MERGE");mode&&std::string(mode)=="1"){
+        for(size_t i=0;i<result.size();++i){
+            auto& a=result[i];
+            int ah=a.bottom-a.y,aw=a.right-a.x;
+            if(a.pixels.empty()||ah>std::max(2,height/4)||aw>std::max(2,height/4))continue;
+            size_t best=result.size();int score=1000000;
+            for(size_t j=0;j<result.size();++j){
+                auto& b=result[j];
+                if(i==j||b.pixels.empty()||b.bottom>a.y)continue;
+                int bh=b.bottom-b.y,bw=b.right-b.x;
+                int gap=a.y-b.bottom;
+                int dx=std::abs(a.x+a.right-b.x-b.right);
+                if(gap>height/2||bw>std::max(aw*3,height/2))continue;
+                bool tall=bh>=height/3&&gap<=std::max(2,height/5)
+                    &&std::min(a.right,b.right)>std::max(a.x,b.x);
+                bool pair=bh<=std::max(2,height/3)&&bw<=std::max(2,height/4)
+                    &&dx<=std::max(2,height/4)&&bw<=2*aw&&aw<=2*bw
+                    &&gap>=std::max(1,height/10);
+                if(!tall&&!pair)continue;
+                int cost=dx+gap;
+                if(cost<score){score=cost;best=j;}
+            }
+            if(best<result.size()){
+                auto& b=result[best];
+                b.x=std::min(b.x,a.x);b.right=std::max(b.right,a.right);
+                b.y=std::min(b.y,a.y);b.bottom=std::max(b.bottom,a.bottom);
+                b.pixels.insert(b.pixels.end(),a.pixels.begin(),a.pixels.end());
+                a.pixels.clear();
+            }
+        }
+    }
     result.erase(std::remove_if(result.begin(),result.end(),[](const Component& c){return c.pixels.empty();}),result.end());
     std::stable_sort(result.begin(),result.end(),[](const Component& a,const Component& b){return a.x+a.right<b.x+b.right;});
     return result;
@@ -100,7 +133,7 @@ int main(int argc,char**argv){
                 if(!fs::create_directory(queue))throw std::runtime_error("Review directory already exists");
                 manifest.open(queue/"queue.tsv");
                 std::ofstream metadata(queue/"model.txt");
-                metadata<<fs::absolute(argv[1]).string()<<'\n'<<fs::absolute(argv[2]).string()<<"\ncomponents\n";
+                metadata<<fs::absolute(argv[1]).string()<<'\n'<<fs::absolute(argv[2]).string()<<"\ncomponents"<<(std::getenv("RS_PUNCT_MERGE")&&std::string(std::getenv("RS_PUNCT_MERGE"))=="1"?"+punct-v1":"")<<"\n";
                 metadata.close();
                 if(!manifest||!metadata)throw std::runtime_error("Cannot write review metadata");
             }
