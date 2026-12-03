@@ -78,3 +78,7 @@ Qt6 Widgets 6.4.2 tested locally on Linux Mint 22.3; Qt5Widgets 5.15.13 also ins
 ## Experimental OCR and formatting tools
 
 Installed and tested locally: libtesseract-dev / tesseract-ocr-eng (5.3.4), libleptonica-dev (1.82.0), libopencv-dev (4.6.0). Build via pkg-config tesseract lept opencv4 as needed. Tesseract English LSTM tested for text and word boxes; font attributes unavailable in tested configuration. OpenCV used for image preprocessing and shear experiments. CPU LibTorch 2.7.1 also used for independent word formatting CNN. No Python or CMake. These are experimental dependencies, not finalized distribution requirements. Paddle ONNX model could not load with installed OpenCV; ONNX Runtime acquisition unsuccessful, deferred. Review third-party licensing before distribution.
+
+## Optional preprocessing experiment utility
+
+ImageMagick 6.9.12-98 Q16 installed via sudo apt install imagemagick (Test83). Used convert/identify and Tesseract CLI for Tests84–90 only. Not a RasterScribe build or runtime dependency. The C++ predictor uses existing OpenCV/Tesseract dependencies for the opt-in scale and blacklist settings. ImageMagick control differs slightly from the C++ mask/API; do not assume pixel equivalence.
