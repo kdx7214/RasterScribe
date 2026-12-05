@@ -32,12 +32,14 @@ inline std::vector<LineOcrResult> recognize_bitmap(LineOcr& ocr,const Image& im)
         cv::copyMakeBorder(input,input,12,12,12,12,cv::BORDER_CONSTANT,cv::Scalar(255));
         auto r=ocr(input.data,input.cols,input.rows,int(input.step));
         // Map selected symbol bounds back to original bitmap coordinates.
-        for(auto& g:r.symbols){
+        auto map_bounds=[&](auto& g){
             g.x=std::clamp((g.x-12)/scale,0,im.w);
             g.right=std::clamp((g.right-12+scale-1)/scale,0,im.w);
             g.y=std::clamp(a+(g.y-12)/scale,a,b);
             g.bottom=std::clamp(a+(g.bottom-12+scale-1)/scale,a,b);
-        }
+        };
+        for(auto& g:r.symbols)map_bounds(g);
+        for(auto& g:r.words)map_bounds(g);
         results.push_back(std::move(r));
     }
     return results;
