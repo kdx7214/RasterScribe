@@ -60,7 +60,7 @@ public:
     explicit LineOcr(const std::string& data,const std::string& language="rasterscribe"){
         if(api.Init(data.c_str(),language.c_str(),tesseract::OEM_LSTM_ONLY)!=0)
             throw std::runtime_error("Cannot initialize line OCR model");
-        api.SetVariable("tessedit_char_blacklist","");
+        api.SetVariable("tessedit_char_blacklist","|");
     }
     LineOcrResult operator()(const unsigned char* pixels,int w,int h,int stride){
         if(!pixels||w<=0||h<=0||stride<w) throw std::runtime_error("Invalid line raster");
