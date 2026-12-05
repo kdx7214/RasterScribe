@@ -12,11 +12,16 @@ struct OcrSymbol {
     int x=0,y=0,right=0,bottom=0;
     float confidence=0;
 };
+struct OcrWord {
+    std::string text;
+    int x=0,y=0,right=0,bottom=0;
+};
 struct LineOcrResult {
     std::string text;
     double confidence=-1;
     int psm=0;
     std::vector<OcrSymbol> symbols;
+    std::vector<OcrWord> words;
 };
 class LineOcr {
     tesseract::TessBaseAPI api;
@@ -40,6 +45,10 @@ class LineOcr {
                 std::unique_ptr<char[]> word(it->GetUTF8Text(tesseract::RIL_WORD));
                 float c=it->Confidence(tesseract::RIL_WORD);
                 if(word && word[0] && c>=0){sum+=c;++n;}
+                OcrWord w;
+                if(word && word[0] && it->BoundingBox(tesseract::RIL_WORD,&w.x,&w.y,&w.right,&w.bottom)){
+                    w.text=word.get(); r.words.push_back(std::move(w));
+                }
             }while(it->Next(tesseract::RIL_WORD));
             if(n) r.confidence=sum/n;
             it->Begin();
